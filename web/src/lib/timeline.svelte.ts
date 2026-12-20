@@ -1,21 +1,14 @@
+import { readStorage, writeStorage } from "./storage";
 export type TimelineOrientation = "horizontal" | "vertical";
 const STORAGE_KEY = "reports.timelineOrientation";
 function readStoredOrientation(): TimelineOrientation {
-  let stored: string | null = null;
-  try {
-    stored = localStorage.getItem(STORAGE_KEY);
-  } catch {
-    stored = null;
-  }
-  return stored === "horizontal" ? "horizontal" : "vertical";
+  return readStorage(STORAGE_KEY) === "horizontal" ? "horizontal" : "vertical";
 }
 class TimelinePrefs {
   orientation = $state<TimelineOrientation>(readStoredOrientation());
   setOrientation(orientation: TimelineOrientation): void {
     this.orientation = orientation;
-    try {
-      localStorage.setItem(STORAGE_KEY, orientation);
-    } catch {}
+    writeStorage(STORAGE_KEY, orientation);
   }
 }
 export const timelinePrefs = new TimelinePrefs();

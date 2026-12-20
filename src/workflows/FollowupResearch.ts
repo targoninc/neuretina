@@ -1,8 +1,11 @@
 import { Agent } from "../agents/Agent.ts";
 import { CodeModeTool } from "../agents/tools/CodeModeTool.ts";
-import { createResearchTools } from "./researchTools.ts";
+import {
+  createResearchTools,
+  type ResearchSearchDeps,
+  type ResearchToolDefaults,
+} from "./researchTools.ts";
 import type { LlmProvider } from "../capabilities/llm/LlmProvider.ts";
-import type { SearchProvider, SearchRecency } from "../capabilities/search/SearchProvider.ts";
 import { addAgentCost } from "../core/cost/agentCosts.ts";
 import { errorMessage } from "../core/errors.ts";
 import { extractJson } from "../core/json.ts";
@@ -15,20 +18,12 @@ export interface FollowupTask {
   question: string;
   reason?: string;
 }
-export interface FollowupResearchDeps {
+export interface FollowupResearchDeps extends ResearchSearchDeps {
   llm: LlmProvider;
   reports: ReportStore;
   contextId?: string;
-  webSearch: SearchProvider;
-  searchProviders?: SearchProvider[];
-  socialSearch: SearchProvider;
   style?: string;
-  defaults: {
-    recency: SearchRecency;
-    resultsPerProvider: number;
-    language: string;
-    searchDomains: string[];
-  };
+  defaults: ResearchToolDefaults;
 }
 export interface FollowupFindings {
   notes: string;

@@ -6,6 +6,8 @@ import { ValidationError, NotFoundError, errorMessage } from "../core/errors.ts"
 import type { EventBus } from "../core/events/EventBus.ts";
 import type { Logger } from "../core/logger.ts";
 import { markdownToHtml } from "../core/markdown.ts";
+import { stringArray, stringField } from "../core/records.ts";
+import { trimTrailingSlash } from "../core/text.ts";
 import { storedReportMessage } from "../domain/reports/reportMessage.ts";
 import { Scheduler } from "../core/scheduler/Scheduler.ts";
 import {
@@ -119,10 +121,7 @@ export function registerCommands(router: CommandRouter, deps: CommandDeps): void
     const matrixChannel = deliveries
       .channels()
       .find((channel) => channel.type === "matrix" && channel.enabled);
-    const roomId =
-      typeof matrixChannel?.config.roomId === "string" && matrixChannel.config.roomId.trim()
-        ? matrixChannel.config.roomId
-        : undefined;
+    const roomId = matrixChannel ? stringField(matrixChannel.config, "roomId") : undefined;
     const llm =
       activeLlmConnection(config.llmProviders, config.llmProvider) ?? DEFAULT_LLM_CONNECTION;
     const qwen = config.tts.provider !== "elevenlabs";
@@ -501,7 +500,7 @@ export function registerCommands(router: CommandRouter, deps: CommandDeps): void
     reports.get(id);
     const token = reports.shareToken(id);
     if (!token) throw new Error("Sharing is not available for this report");
-    const base = (config.appUrl ?? "").replace(/\/+$/, "");
+    const base = trimTrailingSlash(config.appUrl ?? "");
     const path = `/reports/${encodeURIComponent(id)}?token=${encodeURIComponent(token)}`;
     return { token, url: base ? `${base}${path}` : path };
   });
@@ -724,9 +723,7 @@ export function registerCommands(router: CommandRouter, deps: CommandDeps): void
     if (raw !== undefined && !Array.isArray(raw)) {
       throw new ValidationError(`"ids" must be an array`);
     }
-    const ids = Array.isArray(raw)
-      ? raw.filter((id): id is string => typeof id === "string" && id.trim().length > 0)
-      : undefined;
+    const ids = Array.isArray(raw) ? stringArray(raw, true) : undefined;
     if (ids && ids.length === 0) return [];
     return events.list(ids ? { ids } : { limit: 200 });
   });

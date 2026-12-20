@@ -140,29 +140,37 @@
     settings = settings.map((entry) => (entry.key === setting.key ? setting : entry));
     drafts[setting.key] = setting.value ?? "";
   }
-  async function save(setting: SettingInfo): Promise<void> {
+  async function mutateSetting(
+    setting: SettingInfo,
+    action: () => Promise<SettingInfo>,
+    success?: string,
+    onError?: () => Promise<void> | void,
+  ): Promise<void> {
     busy = setting.key;
     try {
-      apply(await commands.settings.set(setting.key, drafts[setting.key] ?? ""));
+      apply(await action());
       await configState.load();
-      reportSuccess(`${setting.label} saved`);
+      if (success) reportSuccess(success);
     } catch (error) {
       reportError(error);
+      await onError?.();
     } finally {
       busy = null;
     }
   }
-  async function clear(setting: SettingInfo): Promise<void> {
-    busy = setting.key;
-    try {
-      apply(await commands.settings.clear(setting.key));
-      await configState.load();
-      reportSuccess(`${setting.label} reset`);
-    } catch (error) {
-      reportError(error);
-    } finally {
-      busy = null;
-    }
+  function save(setting: SettingInfo): Promise<void> {
+    return mutateSetting(
+      setting,
+      () => commands.settings.set(setting.key, drafts[setting.key] ?? ""),
+      `${setting.label} saved`,
+    );
+  }
+  function clear(setting: SettingInfo): Promise<void> {
+    return mutateSetting(
+      setting,
+      () => commands.settings.clear(setting.key),
+      `${setting.label} reset`,
+    );
   }
   function confirmReset(): void {
     const target = resetTarget;
@@ -170,17 +178,13 @@
     confirmingReset = false;
     void clear(target);
   }
-  async function toggle(setting: SettingInfo, checked: boolean): Promise<void> {
-    busy = setting.key;
-    try {
-      apply(await commands.settings.set(setting.key, checked ? "true" : "false"));
-      await configState.load();
-    } catch (error) {
-      reportError(error);
-      await refresh();
-    } finally {
-      busy = null;
-    }
+  function toggle(setting: SettingInfo, checked: boolean): Promise<void> {
+    return mutateSetting(
+      setting,
+      () => commands.settings.set(setting.key, checked ? "true" : "false"),
+      undefined,
+      refresh,
+    );
   }
   async function choose(setting: SettingInfo, event: Event): Promise<void> {
     const target = event.currentTarget as HTMLSelectElement | null;

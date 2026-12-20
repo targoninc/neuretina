@@ -1,4 +1,5 @@
 import { ConfigurationError } from "../../core/errors.ts";
+import { truncateText } from "../../core/text.ts";
 import type {
   DeliveryChannelSender,
   DeliverySentMessage,
@@ -10,9 +11,6 @@ export interface DiscordChannelConfig {
   webhookUrl?: string;
 }
 const MAX_CONTENT_CHARS = 2000;
-function truncateContent(text: string): string {
-  return text.length <= MAX_CONTENT_CHARS ? text : `${text.slice(0, MAX_CONTENT_CHARS - 1)}…`;
-}
 interface WebhookInfo {
   id?: string;
 }
@@ -34,12 +32,12 @@ export class DiscordDeliveryChannel implements DeliveryChannelSender {
     return `Webhook ${info.id} reachable`;
   }
   async sendText(input: DeliveryTextInput): Promise<DeliverySentMessage> {
-    return this.postContent(truncateContent(input.text));
+    return this.postContent(truncateText(input.text, MAX_CONTENT_CHARS));
   }
   async sendVoice(input: DeliveryVoiceInput): Promise<DeliverySentMessage> {
     const note =
       "\n\n_(This channel receives text only — the voice message was delivered to the Matrix channels.)_";
-    return this.postContent(truncateContent(`${input.text}${note}`));
+    return this.postContent(truncateText(`${input.text}${note}`, MAX_CONTENT_CHARS));
   }
   private async postContent(content: string): Promise<DeliverySentMessage> {
     // `wait=true` makes Discord answer with the created message (and its id)

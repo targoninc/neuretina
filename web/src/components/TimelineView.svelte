@@ -79,10 +79,10 @@
     {#if events}
       <span class="count-badge" title={`${events.length} event(s)`}>{events.length}</span>
     {/if}
-    <span class="view-toggle" role="group" aria-label="Timeline orientation">
+    <span class="toggle-buttons view-toggle" role="group" aria-label="Timeline orientation">
       <button
         type="button"
-        class="view"
+        class="toggle-button"
         class:active={orientation === "horizontal"}
         aria-pressed={orientation === "horizontal"}
         title="Horizontal timeline"
@@ -92,7 +92,7 @@
       </button>
       <button
         type="button"
-        class="view"
+        class="toggle-button"
         class:active={orientation === "vertical"}
         aria-pressed={orientation === "vertical"}
         title="Vertical timeline"
@@ -143,23 +143,5 @@
 
   .timeline-title { font-size: var(--font-medium); font-weight: 600; }
 
-  .view-toggle { display: inline-flex; gap: var(--space-small); margin-left: auto; }
-
-  .view {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 1.9rem;
-    height: 1.8rem;
-    padding: 0;
-    border: none;
-    border-radius: var(--m3-shape-full);
-    background: transparent;
-    color: var(--m3c-on-surface-variant);
-    cursor: pointer;
-  }
-
-  .view:hover { background-color: var(--m3c-surface-container-high); }
-
-  .view.active { background-color: var(--m3c-tertiary-container); color: var(--m3c-on-tertiary-container); }
+  .view-toggle { margin-left: auto; }
 </style>

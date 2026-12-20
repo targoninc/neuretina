@@ -1,4 +1,5 @@
 import { ConfigurationError } from "../../core/errors.ts";
+import { stringArray, stringField } from "../../core/records.ts";
 import type {
   DeliveryChannelSender,
   DeliverySentMessage,
@@ -20,31 +21,22 @@ export function matrixChannelConfig(
   config: Record<string, unknown> | undefined,
 ): MatrixChannelConfig | undefined {
   if (!config) return undefined;
-  const str = (key: string): string | undefined =>
-    typeof config[key] === "string" && (config[key] as string).trim()
-      ? (config[key] as string).trim()
-      : undefined;
-  const homeserverUrl = str("homeserverUrl");
+  const homeserverUrl = stringField(config, "homeserverUrl");
   if (!homeserverUrl) return undefined;
-  let allowedSenders: string[] | undefined;
-  if (typeof config.allowedSenders === "string") {
-    allowedSenders = config.allowedSenders
-      .split(",")
-      .map((entry) => entry.trim())
-      .filter(Boolean);
-  } else if (Array.isArray(config.allowedSenders)) {
-    allowedSenders = (config.allowedSenders as unknown[]).filter(
-      (entry): entry is string => typeof entry === "string" && entry.trim().length > 0,
-    );
-  }
+  const allowedSenders = stringArray(
+    typeof config.allowedSenders === "string"
+      ? config.allowedSenders.split(",")
+      : config.allowedSenders,
+    true,
+  );
   return {
     homeserverUrl,
-    roomId: str("roomId"),
-    dmUserId: str("dmUserId"),
-    accessToken: str("accessToken"),
-    username: str("username"),
-    password: str("password"),
-    ...(allowedSenders?.length ? { allowedSenders } : {}),
+    roomId: stringField(config, "roomId"),
+    dmUserId: stringField(config, "dmUserId"),
+    accessToken: stringField(config, "accessToken"),
+    username: stringField(config, "username"),
+    password: stringField(config, "password"),
+    ...(allowedSenders.length ? { allowedSenders } : {}),
   };
 }
 export class MatrixDeliveryChannel implements DeliveryChannelSender {

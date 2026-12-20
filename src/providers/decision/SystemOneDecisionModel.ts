@@ -9,6 +9,8 @@ import {
   type DecisionModelConnection,
 } from "../../capabilities/decision/DecisionProviders.ts";
 import { errorMessage } from "../../core/errors.ts";
+import { isRecord } from "../../core/records.ts";
+import { truncateText } from "../../core/text.ts";
 export interface SystemOneDecisionModelOptions {
   id: string;
   provider: string;
@@ -131,17 +133,13 @@ export function systemOneDecisionModel(
   });
 }
 function unwrap(value: unknown): SystemOneResponse | undefined {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
-  const record = value as Record<string, unknown>;
-  const result = record.result;
-  if (result && typeof result === "object" && !Array.isArray(result)) {
-    return result as SystemOneResponse;
-  }
-  return record as SystemOneResponse;
+  if (!isRecord(value)) return undefined;
+  if (isRecord(value.result)) return value.result as SystemOneResponse;
+  return value as SystemOneResponse;
 }
 function numericRecord(value: unknown): Record<string, number> {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
-  const entries = Object.entries(value as Record<string, unknown>).filter(
+  if (!isRecord(value)) return {};
+  const entries = Object.entries(value).filter(
     (entry): entry is [string, number] => typeof entry[1] === "number",
   );
   return Object.fromEntries(entries);
@@ -162,7 +160,7 @@ function clamp01(value: number): number {
 }
 function summarize(text: string): string {
   const line = text.trim().split("\n")[0]?.trim() ?? "";
-  return line.length > 200 ? `${line.slice(0, 197)}…` : line;
+  return truncateText(line, 200);
 }
 function hostOf(endpoint: string): string {
   try {

@@ -1,3 +1,4 @@
+import { stringArray } from "../../../src/core/records.ts";
 import type { TimelineEvent } from "./api";
 export interface TimelineGroup {
   key: string;
@@ -224,10 +225,7 @@ function yearMarks(domain: TimelineDomain): RawMark[] {
   return marks;
 }
 export function timelineEventIds(artifact: { metadata: Record<string, unknown> }): string[] {
-  const ids = artifact.metadata.eventIds;
-  return Array.isArray(ids)
-    ? ids.filter((id): id is string => typeof id === "string" && id.length > 0)
-    : [];
+  return stringArray(artifact.metadata.eventIds);
 }
 function startOfDay(time: number): number {
   const date = new Date(time);

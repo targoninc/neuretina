@@ -3,6 +3,7 @@ import type { EventBus } from "../core/events/EventBus.ts";
 import type { LlmMessage, LlmProvider, LlmUsage } from "../capabilities/llm/LlmProvider.ts";
 import { errorMessage } from "../core/errors.ts";
 import type { StatusHub } from "../core/status/StatusHub.ts";
+import { truncateText } from "../core/text.ts";
 import { invokeTool } from "./toolInvocation.ts";
 import type { Tool } from "./Tool.ts";
 export interface AgentOptions {
@@ -229,7 +230,5 @@ function serializeToolResult(invocation: AgentToolInvocation): string {
   const payload = invocation.error
     ? { error: invocation.error }
     : { result: invocation.result ?? null };
-  const text = JSON.stringify(payload);
-  if (text.length <= MAX_TOOL_RESULT_CHARS) return text;
-  return `${text.slice(0, MAX_TOOL_RESULT_CHARS)}…[truncated]`;
+  return truncateText(JSON.stringify(payload), MAX_TOOL_RESULT_CHARS, "…[truncated]");
 }

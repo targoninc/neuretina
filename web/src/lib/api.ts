@@ -1,6 +1,7 @@
 // Connection types, presets and labels come from the capability modules the
 // server uses, so the UI and the engine cannot drift apart.
 import type { Connection, ConnectionPreset } from "../../../src/capabilities/connections.ts";
+import { parseJsonValue } from "../../../src/core/json.ts";
 import {
   DECISION_PROVIDER_PRESETS,
   DECISION_PROVIDER_IDS,
@@ -214,11 +215,7 @@ function parseJsonSetting<T>(
   parse: (value: unknown) => T[] | undefined,
 ): T[] {
   if (!value) return [];
-  try {
-    return parse(JSON.parse(value)) ?? [];
-  } catch {
-    return [];
-  }
+  return parse(parseJsonValue<unknown>(value, [])) ?? [];
 }
 export function parseDecisionModelConnections(
   value: string | null | undefined,

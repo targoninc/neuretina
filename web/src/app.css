@@ -169,6 +169,15 @@ h3 { @apply --m3-title-medium; margin: 0; }
 
 .inline-toggle .toggle-label { line-height: 1; }
 
+/* Icon-only toggle groups (reading size, timeline orientation, diff layout). */
+.toggle-buttons { display: inline-flex; gap: var(--space-small); }
+
+.toggle-button { display: inline-flex; align-items: center; justify-content: center; width: 1.8rem; height: 1.7rem; padding: 0; border: none; border-radius: var(--m3-shape-full); background: transparent; color: var(--m3c-on-surface-variant); cursor: pointer; }
+
+.toggle-button:hover { background-color: var(--m3c-surface-container-high); }
+
+.toggle-button.active { background-color: var(--m3c-tertiary-container); color: var(--m3c-on-tertiary-container); }
+
 /* Filters at the top of a list pane. */
 .filters { padding: 0.25rem 0.25rem 0.6rem; }
 

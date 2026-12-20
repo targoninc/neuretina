@@ -1,6 +1,7 @@
 import { createTransport, type Transporter } from "nodemailer";
 import { ConfigurationError } from "../../core/errors.ts";
 import { numberField, stringField } from "../../core/records.ts";
+import { truncateText } from "../../core/text.ts";
 import type {
   DeliveryChannelSender,
   DeliverySentMessage,
@@ -36,7 +37,7 @@ function subjectFrom(text: string, fallback: string): string {
     .map((entry) => entry.replace(/^#{1,6}\s*/, "").replace(/[*_`>]/g, "").trim())
     .find((entry) => entry.length > 0);
   if (!line) return fallback;
-  return line.length <= 100 ? line : `${line.slice(0, 99)}…`;
+  return truncateText(line, 100);
 }
 export class EmailDeliveryChannel implements DeliveryChannelSender {
   readonly name = "email";

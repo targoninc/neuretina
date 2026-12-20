@@ -60,3 +60,10 @@ export function slugify(text: string, maxLength = 48): string {
     .replace(/-+$/g, "");
   return slug || "untitled";
 }
+export function truncateText(text: string, maxChars: number, suffix = "…"): string {
+  if (text.length <= maxChars) return text;
+  return `${text.slice(0, Math.max(0, maxChars - suffix.length))}${suffix}`;
+}
+export function trimTrailingSlash(value: string): string {
+  return value.replace(/\/+$/, "");
+}

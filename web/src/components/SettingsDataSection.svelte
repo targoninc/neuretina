@@ -17,6 +17,11 @@
   let importing = $state(false);
   let summary = $state<DataImportSummary | null>(null);
   let fileInput = $state<HTMLInputElement | null>(null);
+  function summaryText(value: DataImportSummary): string {
+    return `${value.topics} topic(s), ${value.userWorkflows} workflow(s), ` +
+      `${value.deliveryChannels} channel(s), ${value.jobs} schedule(s), ` +
+      `${value.settings} setting(s)`;
+  }
   async function exportData(): Promise<void> {
     exporting = true;
     try {
@@ -50,11 +55,7 @@
       // Imported settings overwrote the local overrides: refetch so the
       // fields (and their revealable values) show the new state.
       if (imported.settings > 0) await onimported();
-      reportSuccess(
-        `Imported ${imported.topics} topic(s), ${imported.userWorkflows} workflow(s), ` +
-          `${imported.deliveryChannels} channel(s), ${imported.jobs} schedule(s), ` +
-          `${imported.settings} setting(s)`,
-      );
+      reportSuccess(`Imported ${summaryText(imported)}`);
     } catch (error) {
       reportError(error);
     } finally {
@@ -67,11 +68,7 @@
   <SettingRow
     label="Import / export configuration"
     description="The exported file carries credentials; treat it as a secret."
-    source={summary
-      ? `Last import: ${summary.topics} topic(s), ${summary.userWorkflows} workflow(s), ` +
-        `${summary.deliveryChannels} channel(s), ${summary.jobs} schedule(s), ` +
-        `${summary.settings} setting(s)`
-      : undefined}
+    source={summary ? `Last import: ${summaryText(summary)}` : undefined}
   >
     {#snippet children()}
       <div class="buttons">

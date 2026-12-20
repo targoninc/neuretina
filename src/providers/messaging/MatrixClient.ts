@@ -1,4 +1,5 @@
 import { ConfigurationError, ProviderError } from "../../core/errors.ts";
+import { trimTrailingSlash } from "../../core/text.ts";
 import { requestJson } from "../../infra/http/request.ts";
 export interface MatrixClientOptions {
   homeserverUrl?: string;
@@ -37,7 +38,7 @@ export class MatrixClient {
     );
   }
   get homeserver(): string {
-    return (this.options.homeserverUrl ?? "").trim().replace(/\/+$/, "");
+    return trimTrailingSlash((this.options.homeserverUrl ?? "").trim());
   }
   async request<T>(
     method: string,

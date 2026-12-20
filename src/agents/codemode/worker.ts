@@ -1,3 +1,4 @@
+import { truncateText } from "../../core/text.ts";
 interface Job {
   code: string;
   tools: string[];
@@ -98,7 +99,7 @@ function unwrapFence(code: string): string {
 function describeParseFailure(error: unknown, code: string): Error {
   const name = error instanceof Error ? error.name : "Error";
   const message = error instanceof Error ? error.message : String(error);
-  const excerpt = code.length > 400 ? `${code.slice(0, 400)}…` : code;
+  const excerpt = truncateText(code, 400);
   return new Error(
     `Could not parse the program (${name}: ${message}). ` +
       `The code must be an async arrow function or a function body.\nProgram:\n${excerpt}`,

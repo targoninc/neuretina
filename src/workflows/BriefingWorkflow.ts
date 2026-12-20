@@ -6,7 +6,7 @@ import { CodeModeTool } from "../agents/tools/CodeModeTool.ts";
 import type { AgentRunResult } from "../agents/Agent.ts";
 import type { LlmProvider, LlmUsage } from "../capabilities/llm/LlmProvider.ts";
 import type { EventBus } from "../core/events/EventBus.ts";
-import type { SearchProvider, SearchRecency } from "../capabilities/search/SearchProvider.ts";
+import type { SearchRecency } from "../capabilities/search/SearchProvider.ts";
 import type { DecisionModelRegistry } from "../capabilities/decision/DecisionModel.ts";
 import type { FinanceProvider } from "../capabilities/finance/FinanceProvider.ts";
 import type { SpeechAudio, TextToSpeechProvider } from "../capabilities/tts/TtsProvider.ts";
@@ -32,7 +32,7 @@ import { errorMessage } from "../core/errors.ts";
 import { extractJson } from "../core/json.ts";
 import { languageName } from "../core/languages.ts";
 import { audioExtension, speechReadyDetail } from "../core/media.ts";
-import { stringField } from "../core/records.ts";
+import { stringArray, stringField } from "../core/records.ts";
 import { reportDiffDetail, type StatusHub } from "../core/status/StatusHub.ts";
 import type { ArtifactStore } from "../domain/artifacts/ArtifactRepository.ts";
 import {
@@ -47,7 +47,11 @@ import type { EventStore, TimelineEvent } from "../domain/events/EventRepository
 import type { Topic, TopicStore } from "../domain/topics/TopicRepository.ts";
 import { markdownToHtml } from "../core/markdown.ts";
 import { collectQueries, collectSources } from "./agentResults.ts";
-import { createResearchTools } from "./researchTools.ts";
+import {
+  createResearchTools,
+  type ResearchSearchDeps,
+  type ResearchToolDefaults,
+} from "./researchTools.ts";
 import { EventExtractor } from "./EventExtraction.ts";
 import {
   renderTimelineHtml,
@@ -68,16 +72,13 @@ export interface BriefingWorkflowInput {
   deliver?: boolean;
   generateAudio?: boolean;
 }
-export interface BriefingWorkflowDeps {
+export interface BriefingWorkflowDeps extends ResearchSearchDeps {
   topics: TopicStore;
   inputKinds: WorkflowInputRegistry;
   reports: ReportStore;
   artifacts: ArtifactStore;
   events: EventStore;
   llm: LlmProvider;
-  webSearch: SearchProvider;
-  searchProviders?: SearchProvider[];
-  socialSearch: SearchProvider;
   finance: FinanceProvider;
   financeProviders?: FinanceProvider[];
   tts: TextToSpeechProvider;
@@ -87,13 +88,7 @@ export interface BriefingWorkflowDeps {
   decisionModel?: string;
   decisionConfidence?: number;
   statuses?: StatusHub;
-  defaults: {
-    recency: SearchRecency;
-    resultsPerProvider: number;
-    searchDomains: string[];
-    language: string;
-    eventTagModel?: string;
-  };
+  defaults: ResearchToolDefaults & { eventTagModel?: string };
 }
 export interface BriefingWorkflowOutput {
   skipped: boolean;
@@ -456,8 +451,7 @@ export class BriefingWorkflow implements Workflow<BriefingWorkflowInput, Briefin
     return typeof value === "string" && value ? value : this.deps.defaults.language;
   }
   private styleOf(ctx: StepContext): string | undefined {
-    const value = ctx.inputs.style;
-    return typeof value === "string" && value.trim() ? value.trim() : undefined;
+    return stringField(ctx.inputs, "style");
   }
   private voiceOf(ctx: StepContext): WritingVoice {
     const style = this.styleOf(ctx);
@@ -500,11 +494,7 @@ export class BriefingWorkflow implements Workflow<BriefingWorkflowInput, Briefin
         ? (record.metadata as Record<string, unknown>)
         : {};
     const reportId = stringField(metadata, "reportId");
-    const ids = Array.isArray(metadata.eventIds)
-      ? metadata.eventIds.filter(
-          (id): id is string => typeof id === "string" && id.length > 0,
-        )
-      : [];
+    const ids = stringArray(metadata.eventIds);
     if (!reportId || ids.length === 0) return undefined;
     const events = this.deps.events.list({ ids });
     if (events.length === 0) return undefined;
@@ -1343,12 +1333,7 @@ export function parseResearchOutcome(text: string): {
     // An explicit empty notes field stays empty (and is treated as nothing
     // found); only a missing notes field falls back to the raw text.
     const notes = typeof parsed.notes === "string" ? parsed.notes.trim() : text.trim();
-    const missingTopics = Array.isArray(parsed.missingTopics)
-      ? parsed.missingTopics
-          .filter((topic): topic is string => typeof topic === "string")
-          .map((topic) => topic.trim())
-          .filter(Boolean)
-      : [];
+    const missingTopics = stringArray(parsed.missingTopics, true);
     return { found: parsed.found, notes, missingTopics };
   }
   return { found: true, notes: text.trim(), missingTopics: [] };

@@ -16,13 +16,30 @@ export interface ResearchToolDefaults {
   language: string;
   searchDomains: string[];
 }
-export interface ResearchToolDeps {
+export type SearchDefaults = Pick<ResearchToolDefaults, "resultsPerProvider" | "recency" | "language">;
+export interface WebSearchDeps {
   webSearch: SearchProvider;
   searchProviders?: SearchProvider[];
+}
+export interface ResearchSearchDeps extends WebSearchDeps {
   socialSearch: SearchProvider;
   fallbackSearch?: SearchProvider;
+}
+export interface ResearchToolDeps extends ResearchSearchDeps {
   reports: ReportStore;
   defaults: ResearchToolDefaults;
+}
+export function resolveSearchProviders(deps: WebSearchDeps): SearchProvider[] {
+  return deps.searchProviders && deps.searchProviders.length > 0
+    ? deps.searchProviders
+    : [deps.webSearch];
+}
+export function fallbackNewsSearch(
+  defaultLimit: number,
+  language: string,
+  fallback?: SearchProvider,
+): SearchProvider {
+  return fallback ?? new NewsSearchProvider({ defaultLimit, language });
 }
 export function createResearchTools(
   deps: ResearchToolDeps,
@@ -33,18 +50,10 @@ export function createResearchTools(
     language?: string;
   } = {},
 ): Tool[] {
-  const providers =
-    deps.searchProviders && deps.searchProviders.length > 0
-      ? deps.searchProviders
-      : [deps.webSearch];
+  const providers = resolveSearchProviders(deps);
   const { defaults } = deps;
   const language = options.language ?? defaults.language;
-  const news =
-    deps.fallbackSearch ??
-    new NewsSearchProvider({
-      defaultLimit: defaults.resultsPerProvider,
-      language,
-    });
+  const news = fallbackNewsSearch(defaults.resultsPerProvider, language, deps.fallbackSearch);
   return [
     ...(options.wikipedia
       ? [

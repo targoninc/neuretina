@@ -3,6 +3,7 @@ import type { EventBus } from "../core/events/EventBus.ts";
 import type { Logger } from "../core/logger.ts";
 import type { StatusHub } from "../core/status/StatusHub.ts";
 import { toolInputDetail, toolResultDetail } from "../core/status/detail.ts";
+import { truncateText } from "../core/text.ts";
 import type { Tool } from "./Tool.ts";
 export interface ToolInvocationContext {
   agent: string;
@@ -81,6 +82,5 @@ export function summarizeResult(result: unknown): string {
     const results = (result as { results?: unknown[] }).results;
     return `${Array.isArray(results) ? results.length : 0} results`;
   }
-  const text = JSON.stringify(result ?? null);
-  return text.length > 160 ? `${text.slice(0, 160)}…` : text;
+  return truncateText(JSON.stringify(result ?? null), 160);
 }

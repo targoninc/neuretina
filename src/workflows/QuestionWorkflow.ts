@@ -1,7 +1,6 @@
 import { Agent } from "../agents/Agent.ts";
-import { createResearchTools } from "./researchTools.ts";
+import { createResearchTools, type ResearchSearchDeps, type ResearchToolDefaults } from "./researchTools.ts";
 import type { LlmProvider } from "../capabilities/llm/LlmProvider.ts";
-import type { SearchProvider, SearchRecency } from "../capabilities/search/SearchProvider.ts";
 import type { StatusHub } from "../core/status/StatusHub.ts";
 import { addAgentCost } from "../core/cost/agentCosts.ts";
 import type {
@@ -26,19 +25,11 @@ export interface QuestionWorkflowInput {
 export interface QuestionWorkflowOutput {
   answer: string;
 }
-export interface QuestionWorkflowDeps {
+export interface QuestionWorkflowDeps extends ResearchSearchDeps {
   llm: LlmProvider;
-  webSearch: SearchProvider;
-  searchProviders?: SearchProvider[];
-  socialSearch: SearchProvider;
   reports: ReportStore;
   statuses?: StatusHub;
-  defaults: {
-    recency: SearchRecency;
-    resultsPerProvider: number;
-    language: string;
-    searchDomains: string[];
-  };
+  defaults: ResearchToolDefaults;
 }
 const ANSWER_SYSTEM_PROMPT = `You answer short follow-up questions about a briefing you wrote earlier.
 

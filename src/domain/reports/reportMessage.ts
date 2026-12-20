@@ -1,4 +1,5 @@
 import { hostnameOf } from "../../providers/search/searchSupport.ts";
+import { trimTrailingSlash } from "../../core/text.ts";
 import type { Report, ReportSource, ReportStore } from "./ReportRepository.ts";
 export interface ReportMessageOptions {
   maxSources?: number;
@@ -41,7 +42,7 @@ export function storedReportMessage(
 }
 function reportLink(options: ReportMessageOptions): string | undefined {
   if (!options.appUrl || !options.reportId || !options.shareToken) return undefined;
-  const base = options.appUrl.replace(/\/+$/, "");
+  const base = trimTrailingSlash(options.appUrl);
   const url = `${base}/reports/${encodeURIComponent(options.reportId)}?token=${encodeURIComponent(
     options.shareToken,
   )}`;

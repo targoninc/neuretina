@@ -3,6 +3,7 @@ import { loadConfig } from "../config/env.ts";
 import { AuthService } from "../auth/AuthService.ts";
 import { createLogger } from "../core/logger.ts";
 import { errorMessage } from "../core/errors.ts";
+import { stringArray } from "../core/records.ts";
 import { SqliteDatabase } from "../infra/db/SqliteDatabase.ts";
 import { UserRepository, type UserStore } from "../domain/users/UserRepository.ts";
 import {
@@ -110,11 +111,7 @@ export async function createKernel(overrides: KernelOverrides = {}): Promise<Ker
           timeline: () => {
             const artifact = report.artifacts.find((entry) => entry.kind === "timeline");
             if (!artifact) return null;
-            const ids = Array.isArray(artifact.metadata.eventIds)
-              ? artifact.metadata.eventIds.filter(
-                  (id): id is string => typeof id === "string" && id.length > 0,
-                )
-              : [];
+            const ids = stringArray(artifact.metadata.eventIds);
             return {
               artifact,
               events: ids.length > 0 ? runtime.events.list({ ids }) : [],

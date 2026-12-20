@@ -1,6 +1,8 @@
 import { hostnameOf } from "../search/searchSupport.ts";
 import { reportedCostUsd } from "../../core/cost/usage.ts";
 import { ConfigurationError, ProviderError } from "../../core/errors.ts";
+import { stringArray } from "../../core/records.ts";
+import { truncateText } from "../../core/text.ts";
 import { bearerJsonInit, requestJson } from "../../infra/http/request.ts";
 import type {
   FinanceDataItem,
@@ -57,13 +59,13 @@ export class PerplexityFinanceProvider implements FinanceProvider {
       query.maxAnswerTokens ?? this.options.maxAnswerTokens ?? DEFAULT_MAX_ANSWER_TOKENS;
     let response = await this.request(query, maxAnswerTokens);
     let data = collectFinanceData(response.output ?? []);
-    let answer = clip(collectAnswer(response.output ?? []), MAX_ANSWER_CHARS);
+    let answer = truncateText(collectAnswer(response.output ?? []), MAX_ANSWER_CHARS);
     // A reasoning model that burns its whole output budget stops with
     // "incomplete" and nothing usable; one retry with a larger budget recovers it.
     if (data.length === 0 && !answer && response.status === "incomplete") {
       response = await this.request(query, Math.max(maxAnswerTokens * 2, RETRY_MAX_ANSWER_TOKENS));
       data = collectFinanceData(response.output ?? []);
-      answer = clip(collectAnswer(response.output ?? []), MAX_ANSWER_CHARS);
+      answer = truncateText(collectAnswer(response.output ?? []), MAX_ANSWER_CHARS);
     }
     if (data.length === 0 && !answer) {
       const detail =
@@ -135,9 +137,9 @@ function collectFinanceData(output: PerplexityAgentItem[]): FinanceDataItem[] {
       budget -= clipped.length;
       items.push({
         category: block.category ?? entry.categories?.[0] ?? "finance",
-        tickers: strings(block.tickers ?? entry.tickers),
+        tickers: stringArray(block.tickers ?? entry.tickers, true),
         content: clipped,
-        sources: strings(block.sources).filter((source) => source.startsWith("http")),
+        sources: stringArray(block.sources, true).filter((source) => source.startsWith("http")),
       });
     }
   }
@@ -171,10 +173,4 @@ function labelOf(item: FinanceDataItem): string {
   const who = item.tickers.length > 0 ? item.tickers.join(", ") : "Finance";
   return `${who} ${item.category}`;
 }
-function strings(value: unknown): string[] {
-  if (!Array.isArray(value)) return [];
-  return value.filter((item): item is string => typeof item === "string" && item.trim().length > 0);
-}
-function clip(text: string, maxChars: number): string {
-  return text.length > maxChars ? `${text.slice(0, maxChars)}…` : text;
-}
+

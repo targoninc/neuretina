@@ -57,10 +57,10 @@
 
 <div class="report-diff">
   <div class="diff-head">
-    <span class="view-toggle" role="group" aria-label="Diff layout">
+    <span class="toggle-buttons" role="group" aria-label="Diff layout">
       <button
         type="button"
-        class="view"
+        class="toggle-button"
         class:active={diffStyle === "split"}
         aria-pressed={diffStyle === "split"}
         title="Split view"
@@ -70,7 +70,7 @@
       </button>
       <button
         type="button"
-        class="view"
+        class="toggle-button"
         class:active={diffStyle === "unified"}
         aria-pressed={diffStyle === "unified"}
         title="Unified view"
@@ -87,26 +87,6 @@
   .report-diff { border-radius: var(--m3-shape-small); overflow: hidden; }
 
   .diff-head { display: flex; justify-content: flex-end; padding: var(--space-small) var(--space-small) 0; }
-
-  .view-toggle { display: inline-flex; gap: var(--space-small); }
-
-  .view {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 1.7rem;
-    height: 1.6rem;
-    padding: 0;
-    border: none;
-    border-radius: var(--m3-shape-full);
-    background: transparent;
-    color: var(--m3c-on-surface-variant);
-    cursor: pointer;
-  }
-
-  .view:hover { background-color: var(--m3c-surface-container-high); }
-
-  .view.active { background-color: var(--m3c-tertiary-container); color: var(--m3c-on-tertiary-container); }
 
   .diff-body { max-height: 26rem; overflow: auto; }
 </style>

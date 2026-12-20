@@ -4,6 +4,7 @@ import {
   type Connection,
   type ConnectionPreset,
 } from "../connections.ts";
+import { trimTrailingSlash } from "../../core/text.ts";
 export type DecisionProviderId = "jev" | "clef";
 export interface DecisionModelConnection extends Connection {
   provider: DecisionProviderId;
@@ -32,7 +33,7 @@ export function decisionModelEndpoint(
 ): string | undefined {
   const preset = DECISION_PROVIDER_PRESETS[connection.provider];
   if (!preset) return undefined;
-  const baseUrl = connection.baseUrl?.trim().replace(/\/+$/, "");
+  const baseUrl = trimTrailingSlash(connection.baseUrl?.trim() ?? "");
   if (!baseUrl) return undefined;
   if (preset.accountScoped) {
     const accountId = connection.accountId?.trim();

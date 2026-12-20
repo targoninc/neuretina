@@ -1,4 +1,5 @@
 import { router } from "./router.svelte";
+import { readStorage, removeStorage, writeStorage } from "./storage";
 export const SIDEBAR_DEFAULT_WIDTH_REM = 22;
 export const SIDEBAR_MIN_WIDTH_REM = 13;
 export const SIDEBAR_MAX_WIDTH_REM = 40;
@@ -17,21 +18,13 @@ export function claimSidebarIndex(): number {
   return nextIndex++;
 }
 export function readSidebarWidth(index: number): number | null {
-  try {
-    const raw = localStorage.getItem(`${STORAGE_PREFIX}${index}`);
-    const parsed = raw === null ? Number.NaN : Number.parseFloat(raw);
-    return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
-  } catch {
-    return null;
-  }
+  const raw = readStorage(`${STORAGE_PREFIX}${index}`);
+  const parsed = raw === null ? Number.NaN : Number.parseFloat(raw);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
 }
 export function writeSidebarWidth(index: number, width: number): void {
-  try {
-    localStorage.setItem(`${STORAGE_PREFIX}${index}`, String(Math.round(width)));
-  } catch {}
+  writeStorage(`${STORAGE_PREFIX}${index}`, String(Math.round(width)));
 }
 export function clearSidebarWidth(index: number): void {
-  try {
-    localStorage.removeItem(`${STORAGE_PREFIX}${index}`);
-  } catch {}
+  removeStorage(`${STORAGE_PREFIX}${index}`);
 }

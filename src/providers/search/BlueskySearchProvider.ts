@@ -1,4 +1,5 @@
 import { ProviderError } from "../../core/errors.ts";
+import { trimTrailingSlash } from "../../core/text.ts";
 import { requestJson } from "../../infra/http/request.ts";
 import { recencySinceIso } from "./searchSupport.ts";
 import type {
@@ -262,9 +263,6 @@ function toSession(response: CreateSessionResponse): Session {
     refreshJwt: response.refreshJwt,
     expiresAt: Date.now() + SESSION_TTL_MS,
   };
-}
-function trimTrailingSlash(url: string): string {
-  return url.endsWith("/") ? url.slice(0, -1) : url;
 }
 function isTransient(error: unknown): boolean {
   if (!(error instanceof ProviderError)) return false;

@@ -23,11 +23,18 @@ export function splitAssignmentKey(key: string): [string, string] {
   const [step = "", output = ""] = key.split("/");
   return [step, output];
 }
+function serializeSorted(entries: Array<[string, unknown]>): string {
+  return JSON.stringify(
+    Object.fromEntries(entries.sort(([a], [b]) => a.localeCompare(b))),
+  );
+}
 export function serializeInputs(inputs: Record<string, unknown>): string {
-  const entries = Object.entries(inputs)
-    .map(([key, value]) => [key, Array.isArray(value) ? [...value].sort() : value] as const)
-    .sort(([a], [b]) => a.localeCompare(b));
-  return JSON.stringify(Object.fromEntries(entries));
+  return serializeSorted(
+    Object.entries(inputs).map(([key, value]) => [
+      key,
+      Array.isArray(value) ? [...(value as unknown[])].sort() : value,
+    ]),
+  );
 }
 export function inputFilled(value: unknown): boolean {
   if (Array.isArray(value)) return value.length > 0;
@@ -35,11 +42,11 @@ export function inputFilled(value: unknown): boolean {
   return value !== undefined && value !== null;
 }
 export function serializeAssignments(assignments: Record<string, string[]>): string {
-  const entries = Object.entries(assignments)
-    .filter(([, channelIds]) => channelIds.length > 0)
-    .map(([key, channelIds]) => [key, [...channelIds].sort()] as const)
-    .sort(([a], [b]) => a.localeCompare(b));
-  return JSON.stringify(Object.fromEntries(entries));
+  return serializeSorted(
+    Object.entries(assignments)
+      .filter(([, channelIds]) => channelIds.length > 0)
+      .map(([key, channelIds]) => [key, [...channelIds].sort()]),
+  );
 }
 export function workflowOverline(workflow: WorkflowInfo): string {
   return workflow.user ? "user workflow" : workflow.contextId ?? "default context";

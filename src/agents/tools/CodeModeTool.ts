@@ -1,7 +1,9 @@
-import type { SearchMedia, SearchResult } from "../../capabilities/search/SearchProvider.ts";
+import type { SearchResult } from "../../capabilities/search/SearchProvider.ts";
 import { dedupeBy } from "../../core/collections.ts";
+import { truncateText } from "../../core/text.ts";
 import { createSubprocessExecutor } from "../codemode/executor.ts";
 import type { CodeModeExecutor } from "../codemode/types.ts";
+import { queriesFromTool, searchResultsFromTool } from "../toolResults.ts";
 import type { Tool, ToolContext } from "../Tool.ts";
 export interface CodeModeToolOptions {
   tools: Tool[];
@@ -139,26 +141,8 @@ export class CodeModeTool implements Tool<CodeModeResult> {
       toolCallsByTool[call.tool] = (toolCallsByTool[call.tool] ?? 0) + 1;
       const usage = (call.result as { usage?: unknown } | undefined)?.usage;
       if (usage && typeof usage === "object") toolUsages.push({ tool: call.tool, usage });
-      const query = call.args.query ?? call.args.question;
-      if (typeof query === "string" && query.trim()) queries.push(query.trim());
-      if (!call.result || typeof call.result !== "object") continue;
-      const response = call.result as { results?: unknown; provider?: unknown };
-      if (!Array.isArray(response.results)) continue;
-      const provider = typeof response.provider === "string" ? response.provider : call.tool;
-      for (const item of response.results) {
-        if (!item || typeof item !== "object") continue;
-        const record = item as Record<string, unknown>;
-        if (typeof record.url !== "string" || !record.url) continue;
-        const media = Array.isArray(record.media) ? (record.media as SearchMedia[]) : undefined;
-        results.push({
-          title: typeof record.title === "string" && record.title ? record.title : record.url,
-          url: record.url,
-          snippet: typeof record.snippet === "string" ? record.snippet : "",
-          source: typeof record.source === "string" ? record.source : provider,
-          provider,
-          ...(media && media.length > 0 ? { media } : {}),
-        });
-      }
+      queries.push(...queriesFromTool(call.args, call.result));
+      results.push(...searchResultsFromTool(call.result, call.tool));
     }
     return {
       result: clipResult(outcome.result, this.maxResultChars),
@@ -196,7 +180,7 @@ function clipResult(result: unknown, maxChars: number): unknown {
     const text = JSON.stringify(result ?? null);
     if (text === undefined) return null;
     if (text.length <= maxChars) return JSON.parse(text);
-    return `${text.slice(0, maxChars)}…[truncated]`;
+    return truncateText(text, maxChars, "…[truncated]");
   } catch {
     return null;
   }

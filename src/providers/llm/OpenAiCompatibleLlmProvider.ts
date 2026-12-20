@@ -2,6 +2,7 @@ import OpenAI from "openai";
 import { reportedCostUsd } from "../../core/cost/usage.ts";
 import { ConfigurationError, ProviderError } from "../../core/errors.ts";
 import { finiteNumber, numberField } from "../../core/records.ts";
+import { trimTrailingSlash } from "../../core/text.ts";
 import { requestJson } from "../../infra/http/request.ts";
 import { APP_USER_AGENT } from "../../version.ts";
 import type {
@@ -61,7 +62,7 @@ export class OpenAiCompatibleLlmProvider implements LlmProvider {
     }
     const response = await requestJson<{ data?: unknown[] }>(
       this.name,
-      `${this.baseUrl.replace(/\/$/, "")}/models`,
+      `${trimTrailingSlash(this.baseUrl)}/models`,
       {
         headers: {
           ...(this.apiKey ? { Authorization: `Bearer ${this.apiKey}` } : {}),

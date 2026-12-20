@@ -20,11 +20,11 @@
 
 <!-- Reading controls live here so report and artifact details stay in sync. -->
 <div class="reading" style:--markdown-font-size={readingPrefs.css}>
-  <span class="reading-sizes" role="group" aria-label="Reading size">
+  <span class="toggle-buttons reading-sizes" role="group" aria-label="Reading size">
     {#each READING_SIZES as size (size)}
       <button
         type="button"
-        class="aa {size}"
+        class="toggle-button aa {size}"
         class:active={readingPrefs.size === size}
         aria-pressed={readingPrefs.size === size}
         title={sizeTitle(size)}
@@ -44,27 +44,9 @@
   /* Comfortable line length for long-form reading in every view. */
   .reading { width: 100%; max-width: 800px; margin-inline: auto; }
 
-  .reading-sizes { display: flex; justify-content: flex-end; gap: var(--space-small); margin-bottom: 0; }
+  .reading-sizes { justify-content: flex-end; margin-bottom: 0; }
 
-  .aa {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-width: 1.8rem;
-    height: 1.7rem;
-    padding: 0 var(--space-small);
-    border: none;
-    border-radius: var(--m3-shape-full);
-    background: transparent;
-    color: var(--m3c-on-surface-variant);
-    cursor: pointer;
-    font-weight: 600;
-    line-height: 1;
-  }
-
-  .aa:hover { background-color: var(--m3c-surface-container-high); }
-
-  .aa.active { background-color: var(--m3c-tertiary-container); color: var(--m3c-on-tertiary-container); }
+  .aa { font-weight: 600; line-height: 1; }
 
   .aa.small { font-size: var(--font-small); }
 

@@ -1,3 +1,4 @@
+import { isRecord } from "../records.ts";
 import type { TopicStore } from "../../domain/topics/TopicRepository.ts";
 import type { WorkflowInputSpec } from "./definition.ts";
 export interface WorkflowInputDeps {
@@ -70,7 +71,4 @@ export class WorkflowInputRegistry {
     }
     return context;
   }
-}
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }

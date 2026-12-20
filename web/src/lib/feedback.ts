@@ -1,9 +1,8 @@
 import { snackbar } from "m3-svelte";
-export function errorText(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
+import { errorMessage } from "../../../src/core/errors.ts";
+export const errorText = errorMessage;
 export function reportError(error: unknown): void {
-  snackbar(errorText(error), undefined, true);
+  snackbar(errorMessage(error), undefined, true);
 }
 export function reportSuccess(message: string): void {
   snackbar(message, undefined, true);

@@ -1,12 +1,10 @@
 import { ValidationError } from "../core/errors.ts";
 import type { AppEvents } from "../core/events/AppEvents.ts";
 import type { EventBus } from "../core/events/EventBus.ts";
+import { isRecord } from "../core/records.ts";
 import type { ArtifactStore } from "../domain/artifacts/ArtifactRepository.ts";
 export function asRecord(payload: unknown): Record<string, unknown> {
-  if (payload && typeof payload === "object" && !Array.isArray(payload)) {
-    return payload as Record<string, unknown>;
-  }
-  return {};
+  return isRecord(payload) ? payload : {};
 }
 export function asOptionalRecord(
   record: Record<string, unknown>,

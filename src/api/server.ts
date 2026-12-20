@@ -230,13 +230,8 @@ function isSecureRequest(request: Request): boolean {
     return false;
   }
 }
-function sessionCookieHeader(token: string, maxAgeSeconds: number, secure: boolean): string {
-  return `${SESSION_COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSeconds}${
-    secure ? "; Secure" : ""
-  }`;
-}
-function clearSessionCookieHeader(secure: boolean): string {
-  return `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${
+function sessionCookie(value: string, maxAgeSeconds: number, secure: boolean): string {
+  return `${SESSION_COOKIE}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSeconds}${
     secure ? "; Secure" : ""
   }`;
 }
@@ -296,7 +291,7 @@ async function handleLogin(
     },
     200,
     {
-      "Set-Cookie": sessionCookieHeader(
+      "Set-Cookie": sessionCookie(
         result.token,
         result.maxAgeSeconds,
         isSecureRequest(request),
@@ -314,7 +309,7 @@ function handleLogout(request: Request, deps: ApiDeps): Response {
     );
   }
   return jsonResponse({ ok: true }, 200, {
-    "Set-Cookie": clearSessionCookieHeader(isSecureRequest(request)),
+    "Set-Cookie": sessionCookie("", 0, isSecureRequest(request)),
   });
 }
 async function handleYahooOAuth(

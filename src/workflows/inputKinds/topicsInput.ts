@@ -1,4 +1,5 @@
 import { ValidationError } from "../../core/errors.ts";
+import { stringArray } from "../../core/records.ts";
 import type { WorkflowInputKind } from "../../core/workflow/inputs.ts";
 import type { Topic } from "../../domain/topics/TopicRepository.ts";
 export function createTopicsInputKind(): WorkflowInputKind<string[], Topic[]> {
@@ -22,7 +23,7 @@ export function createTopicsInputKind(): WorkflowInputKind<string[], Topic[]> {
       const active = deps.topics.listActive(contextId);
       // No configured value means every active topic; an empty list means none.
       if (!Array.isArray(value)) return active;
-      const pinned = new Set(value.filter((id): id is string => typeof id === "string"));
+      const pinned = new Set(stringArray(value));
       return active.filter((topic) => pinned.has(topic.id));
     },
   };

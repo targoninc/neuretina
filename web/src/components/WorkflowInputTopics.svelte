@@ -1,10 +1,9 @@
 <script lang="ts">  import { Switch } from "m3-svelte";
+  import { stringArray } from "../../../src/core/records.ts";
   import type { WorkflowInputEditorProps } from "../lib/workflowInputs";
   let { topics, value, disabled = false, capped = true, onchange }: WorkflowInputEditorProps =
     $props();
-  const values = $derived(
-    Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === "string") : [],
-  );
+  const values = $derived(stringArray(value));
   function toggle(id: string): void {
     onchange(values.includes(id) ? values.filter((entry) => entry !== id) : [...values, id]);
   }

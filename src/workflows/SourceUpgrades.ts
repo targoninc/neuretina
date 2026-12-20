@@ -2,9 +2,8 @@ import { Agent } from "../agents/Agent.ts";
 import { CodeModeTool } from "../agents/tools/CodeModeTool.ts";
 import { createNewsSearchTool, createWebSearchTools } from "../agents/tools/searchTools.ts";
 import { WebFetchTool } from "../agents/tools/WebFetchTool.ts";
-import { NewsSearchProvider } from "../providers/search/NewsSearchProvider.ts";
 import type { LlmProvider } from "../capabilities/llm/LlmProvider.ts";
-import type { SearchProvider, SearchRecency } from "../capabilities/search/SearchProvider.ts";
+import type { SearchProvider } from "../capabilities/search/SearchProvider.ts";
 import { addAgentCost } from "../core/cost/agentCosts.ts";
 import { errorMessage } from "../core/errors.ts";
 import { extractJson } from "../core/json.ts";
@@ -12,6 +11,12 @@ import { reportDiffDetail } from "../core/status/StatusHub.ts";
 import type { WorkflowContext } from "../core/workflow/Workflow.ts";
 import type { ReportSource } from "../domain/reports/ReportRepository.ts";
 import { collectSources } from "./agentResults.ts";
+import {
+  fallbackNewsSearch,
+  resolveSearchProviders,
+  type SearchDefaults,
+  type WebSearchDeps,
+} from "./researchTools.ts";
 import { hasGenericSection, isAcceptableRevision } from "../domain/reports/reportRevision.ts";
 export interface SourceUpgrade {
   for: number;
@@ -29,16 +34,10 @@ export interface SourceUpgradeOutcome {
   sources: ReportSource[];
   upgraded: number;
 }
-export interface SourceUpgradesDeps {
+export interface SourceUpgradesDeps extends WebSearchDeps {
   llm: LlmProvider;
-  webSearch: SearchProvider;
-  searchProviders?: SearchProvider[];
   fallbackSearch?: SearchProvider;
-  defaults: {
-    recency: SearchRecency;
-    resultsPerProvider: number;
-    language: string;
-  };
+  defaults: SearchDefaults;
 }
 export const MAX_SOURCE_UPGRADES = 5;
 const SOURCE_UPGRADES_SYSTEM_PROMPT = `You run the source upgrades pass on a finished briefing. You receive the report and its numbered source list. Many claims are backed by secondary coverage — news articles about something. Your job is to trace those claims back to the PRIMARY source and, where the primary source is more precise, align the claim with it.
@@ -63,16 +62,12 @@ Return the report text unchanged when no wording revision is needed.`;
 export class SourceUpgrades {
   private readonly agent: Agent;
   constructor(private readonly deps: SourceUpgradesDeps) {
-    const providers =
-      deps.searchProviders && deps.searchProviders.length > 0
-        ? deps.searchProviders
-        : [deps.webSearch];
-    const news =
-      deps.fallbackSearch ??
-      new NewsSearchProvider({
-        defaultLimit: deps.defaults.resultsPerProvider,
-        language: deps.defaults.language,
-      });
+    const providers = resolveSearchProviders(deps);
+    const news = fallbackNewsSearch(
+      deps.defaults.resultsPerProvider,
+      deps.defaults.language,
+      deps.fallbackSearch,
+    );
     const searchTools = createWebSearchTools(providers, {
       limit: deps.defaults.resultsPerProvider,
       recency: deps.defaults.recency,
