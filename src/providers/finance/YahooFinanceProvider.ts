@@ -1,4 +1,4 @@
-import { ProviderError } from "../../core/errors.ts";
+import { ConfigurationError, ProviderError } from "../../core/errors.ts";
 import { requestJson } from "../../infra/http/request.ts";
 import { hostnameOf } from "../search/searchSupport.ts";
 import type {
@@ -8,6 +8,11 @@ import type {
   FinanceResponse,
 } from "../../capabilities/finance/FinanceProvider.ts";
 import type { SearchResult } from "../../capabilities/search/SearchProvider.ts";
+import {
+  refreshYahooTokens,
+  type YahooOAuthClient,
+  type YahooTokens,
+} from "./YahooOAuth.ts";
 
 interface YahooSearchResponse {
   quotes?: Array<{
@@ -43,11 +48,16 @@ interface YahooChartResponse {
   };
 }
 
-export interface YahooFinanceOptions {
+export interface YahooFinanceOptions extends YahooOAuthClient {
   /** API base, e.g. https://query1.finance.yahoo.com. */
   baseUrl: string;
   /** Symbols resolved from one question. */
   maxSymbols?: number;
+  accessToken?: string;
+  refreshToken?: string;
+  expiresAt?: number;
+  /** Persists refreshed tokens on the stored connection. */
+  onTokens?: (tokens: YahooTokens) => void | Promise<void>;
 }
 
 const VOLUME_FORMAT = new Intl.NumberFormat("en-US", {
@@ -56,14 +66,25 @@ const VOLUME_FORMAT = new Intl.NumberFormat("en-US", {
 });
 
 /**
- * Yahoo Finance quotes: the public search endpoint resolves tickers from the
- * question, the public chart endpoint serves the latest price, change,
- * ranges and volume — no credentials involved.
+ * Yahoo Finance quotes: the search endpoint resolves tickers from the
+ * question and the chart endpoint serves the latest price, change, ranges and
+ * volume. Requests authenticate with the OAuth access token from the
+ * connection, refreshing it with the stored refresh token when it expires.
  */
 export class YahooFinanceProvider implements FinanceProvider {
   readonly name = "yahoo";
+  private tokens: YahooTokens | null;
+  private refreshPromise: Promise<string> | null = null;
 
-  constructor(private readonly options: YahooFinanceOptions) {}
+  constructor(private readonly options: YahooFinanceOptions) {
+    this.tokens = options.accessToken
+      ? {
+          accessToken: options.accessToken,
+          ...(options.refreshToken ? { refreshToken: options.refreshToken } : {}),
+          expiresAt: options.expiresAt ?? Date.now() + 3600_000,
+        }
+      : null;
+  }
 
   /** Cheap probe: resolves and quotes one well-known symbol. */
   async verify(): Promise<string> {
@@ -110,11 +131,9 @@ export class YahooFinanceProvider implements FinanceProvider {
   /** Top tickers the Yahoo search endpoint matches for the question text. */
   private async resolveSymbols(question: string): Promise<string[]> {
     const maximum = Math.max(1, this.options.maxSymbols ?? 3);
-    const response = await requestJson<YahooSearchResponse>(
-      this.name,
+    const response = await this.request<YahooSearchResponse>(
       `${this.options.baseUrl}/v1/finance/search?q=${encodeURIComponent(question)}` +
         `&quotesCount=${Math.max(5, maximum)}&newsCount=0&listsCount=0`,
-      { headers: this.headers() },
     );
 
     const symbols: string[] = [];
@@ -128,10 +147,8 @@ export class YahooFinanceProvider implements FinanceProvider {
   }
 
   private async quote(symbol: string): Promise<FinanceDataItem> {
-    const response = await requestJson<YahooChartResponse>(
-      this.name,
+    const response = await this.request<YahooChartResponse>(
       `${this.options.baseUrl}/v8/finance/chart/${encodeURIComponent(symbol)}?range=1d&interval=1d`,
-      { headers: this.headers() },
     );
 
     const meta = response.chart?.result?.[0]?.meta;
@@ -184,8 +201,58 @@ export class YahooFinanceProvider implements FinanceProvider {
     };
   }
 
-  private headers(): Record<string, string> {
-    return { Accept: "application/json", "User-Agent": "Mozilla/5.0 (compatible; neuretina)" };
+  private async request<T>(url: string): Promise<T> {
+    const token = await this.accessToken();
+    try {
+      return await requestJson<T>(this.name, url, { headers: this.headers(token) });
+    } catch (error) {
+      if (error instanceof ProviderError && error.status === 401 && this.refreshToken()) {
+        const refreshed = await this.accessToken(true);
+        return requestJson<T>(this.name, url, { headers: this.headers(refreshed) });
+      }
+      throw error;
+    }
+  }
+
+  private refreshToken(): string | undefined {
+    return this.tokens?.refreshToken ?? this.options.refreshToken;
+  }
+
+  private async accessToken(force = false): Promise<string> {
+    if (!force && this.tokens && Date.now() < this.tokens.expiresAt - 60_000) {
+      return this.tokens.accessToken;
+    }
+    const refreshToken = this.refreshToken();
+    if (!refreshToken) {
+      throw new ConfigurationError(
+        "Yahoo Finance is not connected. Open Settings → Finance data and connect your Yahoo account.",
+      );
+    }
+    if (!this.options.clientId || !this.options.clientSecret) {
+      throw new ConfigurationError(
+        "Yahoo OAuth is not configured: set YAHOO_CLIENT_ID and YAHOO_CLIENT_SECRET.",
+      );
+    }
+    if (!this.refreshPromise) {
+      this.refreshPromise = refreshYahooTokens(this.options, refreshToken)
+        .then(async (tokens) => {
+          this.tokens = tokens;
+          await this.options.onTokens?.(tokens);
+          return tokens.accessToken;
+        })
+        .finally(() => {
+          this.refreshPromise = null;
+        });
+    }
+    return this.refreshPromise;
+  }
+
+  private headers(token: string): Record<string, string> {
+    return {
+      Accept: "application/json",
+      "User-Agent": "Mozilla/5.0 (compatible; neuretina)",
+      Authorization: `Bearer ${token}`,
+    };
   }
 }
 

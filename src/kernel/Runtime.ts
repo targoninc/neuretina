@@ -80,7 +80,10 @@ import {
 import { LayaOnnxDecisionModel } from "../providers/decision/LayaOnnxDecisionModel.ts";
 import { SystemOneDecisionModel } from "../providers/decision/SystemOneDecisionModel.ts";
 import { PerplexityFinanceProvider } from "../providers/finance/PerplexityFinanceProvider.ts";
-import { createFinanceProviders } from "../providers/finance/createFinanceProvider.ts";
+import {
+  createFinanceProviders,
+  type FinanceProviderFactoryOptions,
+} from "../providers/finance/createFinanceProvider.ts";
 import { FINANCE_PROVIDER_PRESETS } from "../capabilities/finance/FinanceProviders.ts";
 import { BlueskySearchProvider } from "../providers/search/BlueskySearchProvider.ts";
 import { QwenTtsProvider } from "../providers/tts/QwenTtsProvider.ts";
@@ -264,8 +267,30 @@ export function createRuntime(options: RuntimeOptions): KernelRuntime {
       defaultLimit: config.defaults.searchResultsPerProvider,
     });
 
+  const financeProviderOptions = (): FinanceProviderFactoryOptions => ({
+    yahoo: {
+      ...(config.yahoo.clientId ? { clientId: config.yahoo.clientId } : {}),
+      ...(config.yahoo.clientSecret ? { clientSecret: config.yahoo.clientSecret } : {}),
+      onTokens: (connectionId, tokens) => {
+        const connections = Array.isArray(config.financeProviders) ? config.financeProviders : [];
+        const next = connections.map((connection) =>
+          connection.id === connectionId
+            ? {
+                ...connection,
+                accessToken: tokens.accessToken,
+                ...(tokens.refreshToken ? { refreshToken: tokens.refreshToken } : {}),
+                expiresAt: tokens.expiresAt,
+              }
+            : connection,
+        );
+        settings.set("FINANCE_PROVIDERS", JSON.stringify(next));
+      },
+    },
+  });
+
   const buildFinanceProviders = (): FinanceProvider[] =>
-    overrides.financeProviders ?? createFinanceProviders(config.financeProviders);
+    overrides.financeProviders ??
+    createFinanceProviders(config.financeProviders, financeProviderOptions());
   let financeProviders = buildFinanceProviders();
 
   const buildPrimaryFinance = (): FinanceProvider =>

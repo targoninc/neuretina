@@ -82,11 +82,20 @@ const LOGIN_RATE_LIMIT_PER_MINUTE = 5;
 const LOGIN_RATE_WINDOW_MS = 60_000;
 /** Keep-alive ping cadence for the status socket. */
 const WS_KEEPALIVE_MS = 30_000;
+/** How long a Yahoo OAuth redirect stays valid before it must be restarted. */
+const OAUTH_STATE_TTL_MS = 10 * 60_000;
+
+interface OAuthState {
+  user: string;
+  connectionId: string;
+  expiresAt: number;
+}
 
 export function createApiServer(deps: ApiDeps): ApiServer {
   const log = deps.logger.child("api");
   const loginLimiter = new RateLimiter(LOGIN_RATE_LIMIT_PER_MINUTE, LOGIN_RATE_WINDOW_MS);
   const socketCleanups = new Map<Bun.ServerWebSocket<WsData>, () => void>();
+  const oauthStates = new Map<string, OAuthState>();
 
   const server = Bun.serve<WsData>({
     port: deps.config.port,
@@ -117,6 +126,12 @@ export function createApiServer(deps: ApiDeps): ApiServer {
         GET: guard((request: Bun.BunRequest<"/api/share/report/:token/audio">) =>
           handleSharedReportAudio(request, deps),
         ),
+      },
+
+      // Yahoo OAuth: start with ?id=<connectionId>, Yahoo redirects back with
+      // ?code=…&state=… (the URL is YAHOO_REDIRECT_URI).
+      "/redirect/yahoo": {
+        GET: guard((request) => handleYahooOAuth(request, deps, oauthStates)),
       },
 
       "/api/webhook": {
@@ -382,6 +397,65 @@ function handleLogout(request: Request, deps: ApiDeps): Response {
     status: 200,
     headers: { ...JSON_HEADERS, "Set-Cookie": clearSessionCookieHeader(isSecureRequest(request)) },
   });
+}
+
+async function handleYahooOAuth(
+  request: Request,
+  deps: ApiDeps,
+  states: Map<string, OAuthState>,
+): Promise<Response> {
+  const url = new URL(request.url);
+  const oauthError = url.searchParams.get("error");
+  if (oauthError) {
+    return redirectResponse(`/settings?yahoo=error`);
+  }
+
+  const runtime = requestRuntime(request, deps);
+  if (!runtime) return unauthorized();
+
+  const code = url.searchParams.get("code");
+  const state = url.searchParams.get("state");
+  if (code && state) {
+    const pending = states.get(state);
+    states.delete(state);
+    if (!pending || pending.expiresAt < Date.now() || pending.user !== runtime.user) {
+      return jsonResponse({ ok: false, error: "Invalid or expired OAuth state" }, 400);
+    }
+    await runtime.commands.execute(
+      "finance.yahoo.oauth.callback",
+      { id: pending.connectionId, code },
+      crypto.randomUUID(),
+      { source: "oauth" },
+    );
+    return redirectResponse("/settings?yahoo=connected");
+  }
+
+  const id = url.searchParams.get("id");
+  if (!id) return jsonResponse({ ok: false, error: "Missing connection id" }, 400);
+  const now = Date.now();
+  for (const [key, pending] of states) {
+    if (pending.expiresAt < now) states.delete(key);
+  }
+  const nextState = crypto.randomUUID();
+  states.set(nextState, {
+    user: runtime.user,
+    connectionId: id,
+    expiresAt: now + OAUTH_STATE_TTL_MS,
+  });
+  const result = (await runtime.commands.execute(
+    "finance.yahoo.oauth.authorize",
+    { id, state: nextState },
+    crypto.randomUUID(),
+    { source: "oauth" },
+  )) as { url?: unknown };
+  if (typeof result.url !== "string") {
+    return jsonResponse({ ok: false, error: "Yahoo authorize URL missing" }, 500);
+  }
+  return redirectResponse(result.url);
+}
+
+function redirectResponse(location: string): Response {
+  return new Response(null, { status: 302, headers: { Location: location } });
 }
 
 /** Public payload for the read-only view; exactly what it renders. */

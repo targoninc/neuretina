@@ -132,11 +132,23 @@
     return payload;
   }
 
+  function oauthConnected(connection: C): boolean {
+    return Boolean((connection as Record<string, unknown>).accessToken);
+  }
+
+  function startOAuth(connection: C): void {
+    window.location.href = `/redirect/${encodeURIComponent(connection.provider)}?id=${encodeURIComponent(connection.id)}`;
+  }
+
   async function save(): Promise<void> {
     if (!canSave) return;
     saving = true;
     try {
-      const connection = build(form, editingId ?? crypto.randomUUID());
+      const existing = editingId
+        ? connections.find((entry) => entry.id === editingId)
+        : undefined;
+      // Keep OAuth tokens that are not part of the editable form.
+      const connection = { ...(existing ?? {}), ...build(form, editingId ?? crypto.randomUUID()) } as C;
       const next = editingId
         ? connections.map((entry) => (entry.id === connection.id ? connection : entry))
         : [...connections, connection];
@@ -211,6 +223,15 @@
         <p class="desc muted">{subtitle(connection)}</p>
       </div>
       <div class="control">
+        {#if presets[connection.provider as P]?.oauth}
+          <Button
+            variant="tonal"
+            title="Authorize this connection through the provider's OAuth redirect"
+            onclick={() => startOAuth(connection)}
+          >
+            {oauthConnected(connection) ? "Reconnect" : "Connect"}
+          </Button>
+        {/if}
         <Button
           variant="text"
           title="Send a live test request through this connection"

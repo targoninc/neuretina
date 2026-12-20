@@ -260,9 +260,9 @@ in **Settings → Decision models**:
 
 - **Settings → Finance data** manages the finance connections: **Add connection** offers
   **Perplexity** (`https://api.perplexity.ai`, Agent API model `perplexity/glm-5.3-flash`) and
-  **Yahoo Finance** (`https://query1.finance.yahoo.com`, no API key). One connection per provider;
-  every configured provider becomes its own `finance.<provider>` tool (`finance.perplexity`,
-  `finance.yahoo`). **Test** runs one live lookup.
+  **Yahoo Finance** (`https://query1.finance.yahoo.com`, OAuth — no API key). One connection per
+  provider; every configured provider becomes its own `finance.<provider>` tool
+  (`finance.perplexity`, `finance.yahoo`). **Test** runs one live lookup.
 - **Perplexity** uses the Agent API (`POST {baseUrl}/v1/agent`) with the `finance_search` tool,
   which returns a synthesized answer plus structured data — quotes, financial statements, earnings,
   guidance, analyst estimates, ownership — with citation-ready `perplexity.ai/finance/…` source
@@ -270,9 +270,13 @@ in **Settings → Decision models**:
   best open-weight model on Vals AI Finance Agent v2 (57.9%, ahead of DeepSeek V4 Pro 0813 at
   50.4%, Kimi K3 at 54.4% and MiniMax M3 at 48.3%) and the cheapest capable option. The research
   agent and compiler keep running on the active LLM provider (`deepseek-v4.1-flash` by default).
-- **Yahoo Finance** is keyless: the public search endpoint resolves tickers from the question and
-  the public chart endpoint returns price, change, day and 52-week ranges, volume and the quote
-  timestamp; sources link to `finance.yahoo.com/quote/<ticker>`.
+- **Yahoo Finance** authenticates with OAuth 2.0, not an API key. Create an app at
+  https://developer.yahoo.com/apps with the redirect URI `https://neuretina.net/redirect/yahoo`,
+  set `YAHOO_CLIENT_ID` and `YAHOO_CLIENT_SECRET`, add the Yahoo Finance connection and click
+  **Connect** to authorize it. Access tokens refresh automatically with the stored refresh token.
+  The search endpoint resolves tickers from the question and the chart endpoint returns price,
+  change, day and 52-week ranges, volume and the quote timestamp; sources link to
+  `finance.yahoo.com/quote/<ticker>`.
 - Perplexity finance lookups are a beta, per-invocation billed tool (see Perplexity's docs) and
   must be enabled for your key; if a lookup fails the researcher continues with web/social results
   and the error is visible in the activity feed.

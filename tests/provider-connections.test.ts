@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  FINANCE_PROVIDER_PRESETS,
   isFinanceConnection,
   parseFinanceConnections,
 } from "../src/capabilities/finance/FinanceProviders.ts";
@@ -140,9 +141,16 @@ describe("finance connections", () => {
     ).toBe(true);
   });
 
-  test("parses the keyless Yahoo connection and builds every provider", () => {
+  test("parses the OAuth Yahoo connection and builds every provider", () => {
     const connections = parseFinanceConnections([
-      { id: "y", provider: "yahoo", baseUrl: "https://query1.finance.yahoo.com" },
+      {
+        id: "y",
+        provider: "yahoo",
+        baseUrl: "https://query1.finance.yahoo.com",
+        accessToken: "access",
+        refreshToken: "refresh",
+        expiresAt: 1_759_280_400_000,
+      },
       {
         id: "p",
         provider: "perplexity",
@@ -153,7 +161,14 @@ describe("finance connections", () => {
     ]);
 
     expect(connections).toEqual([
-      { id: "y", provider: "yahoo", baseUrl: "https://query1.finance.yahoo.com" },
+      {
+        id: "y",
+        provider: "yahoo",
+        baseUrl: "https://query1.finance.yahoo.com",
+        accessToken: "access",
+        refreshToken: "refresh",
+        expiresAt: 1_759_280_400_000,
+      },
       {
         id: "p",
         provider: "perplexity",
@@ -162,6 +177,8 @@ describe("finance connections", () => {
         apiKey: "k",
       },
     ]);
+    expect(FINANCE_PROVIDER_PRESETS.yahoo.apiKey).toBe(false);
+    expect(FINANCE_PROVIDER_PRESETS.yahoo.oauth).toBe(true);
     expect(createFinanceProviders(connections ?? []).map((provider) => provider.name)).toEqual([
       "yahoo",
       "perplexity",

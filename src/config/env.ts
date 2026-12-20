@@ -84,6 +84,11 @@ export interface AppConfig {
   searchProvider?: string;
   /** Finance-data connections (Perplexity, Yahoo Finance); user-owned settings. */
   financeProviders: FinanceConnection[];
+  /** Yahoo OAuth app credentials (consumer key/secret). */
+  yahoo: {
+    clientId?: string;
+    clientSecret?: string;
+  };
   /** Local OpenAI-compatible Qwen3-TTS server (the active speech provider). */
   qwenTts: {
     baseUrl: string;
@@ -212,6 +217,10 @@ export function loadConfig(env: Env = Bun.env): AppConfig {
     searchProviders: [],
     searchProvider: undefined,
     financeProviders: [],
+    yahoo: {
+      clientId: str(env, "YAHOO_CLIENT_ID"),
+      clientSecret: str(env, "YAHOO_CLIENT_SECRET"),
+    },
     qwenTts: {
       // User-owned settings: UI only.
       baseUrl: "",

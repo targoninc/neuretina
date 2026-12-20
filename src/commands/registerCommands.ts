@@ -66,6 +66,7 @@ import {
 } from "../capabilities/llm/LlmProviders.ts";
 import { createSearchProvider } from "../providers/search/createSearchProvider.ts";
 import { createFinanceProvider } from "../providers/finance/createFinanceProvider.ts";
+import { exchangeYahooCode, yahooAuthorizeUrl } from "../providers/finance/YahooOAuth.ts";
 import { createLlmProvider } from "../providers/llm/createLlmProvider.ts";
 import { isVerifiable } from "../core/verifiable.ts";
 import { SystemOneDecisionModel } from "../providers/decision/SystemOneDecisionModel.ts";
@@ -210,8 +211,56 @@ export function registerCommands(router: CommandRouter, deps: CommandDeps): void
     noun: "Finance provider",
     presets: FINANCE_PROVIDER_PRESETS,
     stored: () => config.financeProviders,
-    build: (connection) => createFinanceProvider(connection),
+    build: (connection) =>
+      createFinanceProvider(connection, {
+        yahoo: {
+          ...(config.yahoo.clientId ? { clientId: config.yahoo.clientId } : {}),
+          ...(config.yahoo.clientSecret ? { clientSecret: config.yahoo.clientSecret } : {}),
+        },
+      }),
   });
+
+  router.register("finance.yahoo.oauth.authorize", (payload) => {
+    const record = asRecord(payload);
+    const id = requireString(record, "id");
+    const state = requireString(record, "state");
+    requireYahooFinanceConnection(id);
+    if (!config.yahoo.clientId) {
+      throw new ValidationError(
+        "Yahoo OAuth is not configured: set YAHOO_CLIENT_ID and YAHOO_CLIENT_SECRET.",
+      );
+    }
+    return { url: yahooAuthorizeUrl(config.yahoo.clientId, state) };
+  });
+
+  router.register("finance.yahoo.oauth.callback", async (payload) => {
+    const record = asRecord(payload);
+    const id = requireString(record, "id");
+    requireYahooFinanceConnection(id);
+    const tokens = await exchangeYahooCode(config.yahoo, requireString(record, "code"));
+    const next = config.financeProviders.map((connection) =>
+      connection.id === id
+        ? {
+            ...connection,
+            accessToken: tokens.accessToken,
+            ...(tokens.refreshToken ? { refreshToken: tokens.refreshToken } : {}),
+            expiresAt: tokens.expiresAt,
+          }
+        : connection,
+    );
+    settings.set("FINANCE_PROVIDERS", JSON.stringify(next));
+    return { ok: true };
+  });
+
+  function requireYahooFinanceConnection(id: string): FinanceConnection {
+    const connection = (Array.isArray(config.financeProviders) ? config.financeProviders : []).find(
+      (entry) => entry.id === id,
+    );
+    if (!connection || connection.provider !== "yahoo") {
+      throw new NotFoundError(`Yahoo Finance connection ${id} not found`);
+    }
+    return connection;
+  }
 
   router.register("topic.list", (payload) => topics.list(optionalString(asRecord(payload), "contextId")));
 
@@ -905,6 +954,8 @@ export function registerCommands(router: CommandRouter, deps: CommandDeps): void
     "settings.list",
     "settings.set",
     "settings.clear",
+    "finance.yahoo.oauth.authorize",
+    "finance.yahoo.oauth.callback",
     "context.list",
     "topic.list",
     "job.list",

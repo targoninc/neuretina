@@ -11,6 +11,10 @@ export interface Connection {
   model?: string;
   accountId?: string;
   apiKey?: string;
+  /** OAuth tokens for providers that authorize through a browser redirect. */
+  accessToken?: string;
+  refreshToken?: string;
+  expiresAt?: number;
 }
 
 export interface ConnectionPreset {
@@ -23,6 +27,8 @@ export interface ConnectionPreset {
   endpointLabel?: string;
   /** Set false for keyless providers (local servers). */
   apiKey?: boolean;
+  /** Authorizes through an OAuth redirect instead of an API key. */
+  oauth?: boolean;
 }
 
 export type ConnectionPresets = Record<string, ConnectionPreset>;
@@ -41,6 +47,9 @@ export function isConnection(value: unknown, presets: ConnectionPresets): boolea
   if (typeof record.baseUrl !== "string" || !record.baseUrl.trim()) return false;
   if (record.apiKey !== undefined && typeof record.apiKey !== "string") return false;
   if (record.accountId !== undefined && typeof record.accountId !== "string") return false;
+  if (record.accessToken !== undefined && typeof record.accessToken !== "string") return false;
+  if (record.refreshToken !== undefined && typeof record.refreshToken !== "string") return false;
+  if (record.expiresAt !== undefined && typeof record.expiresAt !== "number") return false;
   if (preset.accountScoped && (typeof record.accountId !== "string" || !record.accountId.trim())) {
     return false;
   }
@@ -55,6 +64,9 @@ function normalize<T extends Connection>(record: Connection): T {
     ...(record.model ? { model: record.model.trim() } : {}),
     ...(record.accountId ? { accountId: record.accountId.trim() } : {}),
     ...(record.apiKey ? { apiKey: record.apiKey } : {}),
+    ...(record.accessToken ? { accessToken: record.accessToken } : {}),
+    ...(record.refreshToken ? { refreshToken: record.refreshToken } : {}),
+    ...(typeof record.expiresAt === "number" ? { expiresAt: record.expiresAt } : {}),
   } as T;
 }
 

@@ -215,7 +215,14 @@ describe("YahooFinanceProvider", () => {
     },
   };
 
-  test("resolves tickers from the question and quotes them", async () => {
+  const accessToken = {
+    clientId: "client-id",
+    clientSecret: "client-secret",
+    accessToken: "oauth-token",
+    expiresAt: Date.now() + 3600_000,
+  };
+
+  test("resolves tickers from the question and quotes them with the OAuth bearer token", async () => {
     const calls: Array<{ url: string; headers: RequestInit["headers"] }> = [];
     mockFetch(async (input, init) => {
       const url = String(input);
@@ -233,7 +240,10 @@ describe("YahooFinanceProvider", () => {
       return new Response("not found", { status: 404 });
     });
 
-    const provider = new YahooFinanceProvider({ baseUrl: "https://query1.finance.yahoo.test" });
+    const provider = new YahooFinanceProvider({
+      baseUrl: "https://query1.finance.yahoo.test",
+      ...accessToken,
+    });
     const response = await provider.lookup({ question: "How is Nvidia doing?" });
 
     expect(calls.map((call) => call.url)).toEqual([
@@ -241,7 +251,9 @@ describe("YahooFinanceProvider", () => {
       "https://query1.finance.yahoo.test/v8/finance/chart/NVDA?range=1d&interval=1d",
       "https://query1.finance.yahoo.test/v8/finance/chart/AMD?range=1d&interval=1d",
     ]);
-    expect((calls[0]?.headers as Record<string, string>)["User-Agent"]).toContain("Mozilla");
+    const headers = calls[0]?.headers as Record<string, string>;
+    expect(headers["User-Agent"]).toContain("Mozilla");
+    expect(headers.Authorization).toBe("Bearer oauth-token");
 
     expect(response.provider).toBe("yahoo");
     expect(response.data).toHaveLength(2);
@@ -257,15 +269,70 @@ describe("YahooFinanceProvider", () => {
     });
   });
 
+  test("refreshes an expired OAuth access token and persists the rotated tokens", async () => {
+    const tokenCalls: Array<{ body: string; authorization: string | null }> = [];
+    const persisted: Array<{ accessToken: string; refreshToken?: string }> = [];
+    mockFetch(async (input, init) => {
+      const url = String(input);
+      if (url === "https://api.login.yahoo.com/oauth2/get_token") {
+        const headers = init?.headers as Record<string, string>;
+        tokenCalls.push({
+          body: String(init?.body),
+          authorization: headers.Authorization ?? null,
+        });
+        return Response.json({
+          access_token: "fresh-token",
+          refresh_token: "fresh-refresh",
+          expires_in: 3600,
+        });
+      }
+      if (url.includes("/v1/finance/search")) {
+        return Response.json({ quotes: [{ symbol: "NVDA", quoteType: "EQUITY" }] });
+      }
+      return Response.json(chart);
+    });
+
+    const provider = new YahooFinanceProvider({
+      baseUrl: "https://query1.finance.yahoo.test",
+      clientId: "client-id",
+      clientSecret: "client-secret",
+      accessToken: "expired-token",
+      refreshToken: "old-refresh",
+      expiresAt: Date.now() - 1000,
+      onTokens: (tokens) => {
+        persisted.push(tokens);
+      },
+    });
+    await provider.lookup({ question: "Nvidia" });
+
+    expect(tokenCalls).toEqual([
+      {
+        authorization: `Basic ${Buffer.from("client-id:client-secret").toString("base64")}`,
+        body: "grant_type=refresh_token&refresh_token=old-refresh&redirect_uri=https%3A%2F%2Fneuretina.net%2Fredirect%2Fyahoo",
+      },
+    ]);
+    expect(persisted).toEqual([
+      expect.objectContaining({ accessToken: "fresh-token", refreshToken: "fresh-refresh" }),
+    ]);
+  });
+
   test("fails clearly when no ticker matches", async () => {
     mockFetch(async () =>
       Response.json({ quotes: [{ symbol: "??", quoteType: "NONE" }] }),
     );
 
-    const provider = new YahooFinanceProvider({ baseUrl: "https://query1.finance.yahoo.test" });
+    const provider = new YahooFinanceProvider({
+      baseUrl: "https://query1.finance.yahoo.test",
+      ...accessToken,
+    });
     await expect(provider.lookup({ question: "the weather" })).rejects.toThrow(
       "no ticker matched",
     );
+  });
+
+  test("fails clearly when not connected through OAuth", async () => {
+    const provider = new YahooFinanceProvider({ baseUrl: "https://query1.finance.yahoo.test" });
+    await expect(provider.lookup({ question: "Nvidia" })).rejects.toThrow("not connected");
   });
 
   test("verify quotes one well-known symbol", async () => {
@@ -277,7 +344,10 @@ describe("YahooFinanceProvider", () => {
       return Response.json({ chart: { result: [{ meta: { ...chart.chart.result[0]!.meta, symbol: "AAPL" } }] } });
     });
 
-    const provider = new YahooFinanceProvider({ baseUrl: "https://query1.finance.yahoo.test" });
+    const provider = new YahooFinanceProvider({
+      baseUrl: "https://query1.finance.yahoo.test",
+      ...accessToken,
+    });
     await expect(provider.verify()).resolves.toBe("reachable, 1 quote(s)");
   });
 });

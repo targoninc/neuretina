@@ -7,8 +7,8 @@ import {
 
 /**
  * Perplexity's Agent API returns a synthesized answer plus structured finance
- * blocks; Yahoo Finance serves quote/market data without credentials. One
- * connection per provider keeps the tool names stable (`finance.<provider>`).
+ * blocks; Yahoo Finance serves quote/market data with an OAuth access token.
+ * One connection per provider keeps the tool names stable (`finance.<provider>`).
  */
 export type FinanceProviderId = "perplexity" | "yahoo";
 
@@ -27,6 +27,8 @@ export const FINANCE_PROVIDER_PRESETS: Record<FinanceProviderId, ConnectionPrese
     label: "Yahoo Finance",
     defaultBaseUrl: "https://query1.finance.yahoo.com",
     models: [],
+    apiKey: false,
+    oauth: true,
   },
 };
 
