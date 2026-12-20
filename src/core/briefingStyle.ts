@@ -1,21 +1,10 @@
-/**
- * One-click styles for the briefing compiler. A workflow stores the
- * instruction itself, so a saved workflow keeps its exact style even if a
- * preset is reworded later; the editor matches the text back to a preset by
- * value and falls back to "Custom".
- */
 export interface BriefingStylePreset {
   id: string;
   name: string;
-  /** One-line explanation shown under the preset picker. */
   summary: string;
-  /** The style guide handed to the compiler. */
   instruction: string;
 }
-
-/** Longest accepted style description; keeps a run's prompt bounded. */
 export const BRIEFING_STYLE_MAX_LENGTH = 1000;
-
 export const BRIEFING_STYLE_PRESETS: readonly BriefingStylePreset[] = [
   {
     id: "analyst",
@@ -60,15 +49,9 @@ export const BRIEFING_STYLE_PRESETS: readonly BriefingStylePreset[] = [
       "Write in plain English for a smart reader outside the field: short words, short sentences, and no jargon or acronyms unless you explain them the first time. If a technical term matters, define it in a few words rather than avoiding it.",
   },
 ];
-
 const PRESETS_BY_INSTRUCTION = new Map(
   BRIEFING_STYLE_PRESETS.map((preset) => [preset.instruction, preset]),
 );
-
-/**
- * The preset whose instruction exactly matches a stored style, or "Custom"
- * for a hand-written description. Undefined means the default voice.
- */
 export function briefingStyleName(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;
   const text = value.trim();

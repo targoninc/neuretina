@@ -1,5 +1,4 @@
-<script lang="ts">
-  import { VariableTabs } from "m3-svelte";
+<script lang="ts">  import { VariableTabs } from "m3-svelte";
   import { commands } from "../lib/commands";
   import type {
     AppContextInfo,
@@ -16,66 +15,54 @@
     WORKFLOW_TABS,
     isBriefingReset,
     isEditableWorkflow,
+    workflowHeadline,
     workflowQuery,
   } from "../lib/workflows";
+  import ConfirmDeleteDialog from "./ConfirmDeleteDialog.svelte";
   import CreateWorkflowDialog from "./CreateWorkflowDialog.svelte";
-  import DeleteRunDialog from "./DeleteRunDialog.svelte";
-  import DeleteWorkflowDialog from "./DeleteWorkflowDialog.svelte";
   import RunDetailPane from "./RunDetailPane.svelte";
   import RunListPane from "./RunListPane.svelte";
   import WorkflowDetailsPane from "./WorkflowDetailsPane.svelte";
   import WorkflowListPane from "./WorkflowListPane.svelte";
-
   let contexts = $state<AppContextInfo[]>([]);
   let workflows = $state<WorkflowInfo[]>([]);
   let runs = $state<WorkflowRunInfo[]>([]);
   let selected = $state<WorkflowRunDetail | null>(null);
   let deliveries = $state<DeliveryRecord[]>([]);
-
   let confirmingDelete = $state(false);
   let deleting = $state(false);
   let cancelling = $state(false);
-
   let createOpen = $state(false);
   let confirmingDeleteWorkflow = $state(false);
   let deleteWorkflowTarget = $state<WorkflowInfo | null>(null);
   let deletingWorkflow = $state(false);
-
-  /** Active tab right of the workflow list; a run in the URL opens on Runs. */
   let tab = $state(router.current.segments[1] ? "runs" : "details");
-
   // URL scheme: /workflows[/:workflowId[/:runId]] with ?context=.
   const route = $derived(router.current);
   const workflowId = $derived(route.segments[0] ?? null);
   const runId = $derived(route.segments[1] ?? null);
   const contextFilter = $derived(route.query.context ?? "all");
-
   let context = $state(contextFilter);
   $effect(() => {
     if (contextFilter !== context) context = contextFilter;
   });
-
   const contextOptions = $derived([
     { text: "All contexts", value: "all" },
     ...contexts.map((entry) => ({ text: entry.name, value: entry.id })),
   ]);
-
   const visibleWorkflows = $derived(
     contextFilter === "all" ? workflows : workflows.filter((w) => w.contextId === contextFilter),
   );
-
   const selectedWorkflow = $derived(
     workflows.find((workflow) => workflow.id === workflowId) ?? null,
   );
   const selectedEditable = $derived(selectedWorkflow !== null && isEditableWorkflow(selectedWorkflow));
   const selectedResettable = $derived(selectedWorkflow !== null && isBriefingReset(selectedWorkflow));
   const selectedUser = $derived(selectedWorkflow !== null && selectedWorkflow.user === true);
-  /** The briefing definition new workflows are created from. */
   const resettingBriefing = $derived(
     deleteWorkflowTarget !== null && isBriefingReset(deleteWorkflowTarget),
   );
   const query = $derived(workflowQuery(contextFilter));
-
   async function loadRuns(id: string): Promise<void> {
     try {
       const loaded = await commands.workflows.runs({ workflow: id, limit: 50 });
@@ -85,7 +72,6 @@
       reportError(error);
     }
   }
-
   async function loadRun(id: string): Promise<void> {
     try {
       const detail = await commands.workflows.runGet(id);
@@ -95,7 +81,6 @@
       reportError(error);
     }
   }
-
   async function loadDeliveries(id: string): Promise<void> {
     try {
       const records = await commands.delivery.list({ runId: id });
@@ -105,7 +90,6 @@
       reportError(error);
     }
   }
-
   // The URL owns the drill-down: workflow and run segments drive the loads.
   $effect(() => {
     const id = workflowId;
@@ -116,7 +100,6 @@
     }
     void loadRuns(id);
   });
-
   $effect(() => {
     const id = runId;
     if (!id) {
@@ -125,7 +108,6 @@
     }
     void loadRun(id);
   });
-
   // Delivery records for the open run, refreshed whenever the run detail changes.
   $effect(() => {
     const run = selected;
@@ -135,7 +117,6 @@
     }
     void loadDeliveries(run.id);
   });
-
   async function refresh(): Promise<void> {
     try {
       [contexts, workflows] = await Promise.all([
@@ -165,13 +146,10 @@
       reportError(error);
     }
   }
-
   useRefresh(["workflow.", "job.", "artifact.", "context.", "delivery."], refresh);
-
   function openWorkflow(id: string): void {
     router.navigate(paths.workflows(id, undefined, query));
   }
-
   function selectContext(value: string): void {
     context = value;
     router.navigate(
@@ -179,7 +157,6 @@
       { replace: true },
     );
   }
-
   async function runNow(id: string): Promise<void> {
     try {
       const result = await commands.workflows.run(
@@ -194,16 +171,13 @@
       reportError(error);
     }
   }
-
   function openRun(id: string): void {
     router.navigate(paths.workflows(workflowId, id, query));
   }
-
   // Artifacts open in the Artifacts tab, keeping run and artifact history linked.
   function openArtifact(artifact: ArtifactInfo): void {
     router.navigate(paths.artifacts(artifact.id, { q: route.query.q }));
   }
-
   async function deleteRun(withArtifacts: boolean): Promise<void> {
     if (!selected || deleting) return;
     const run = selected;
@@ -221,7 +195,6 @@
       deleting = false;
     }
   }
-
   async function cancelRun(): Promise<void> {
     if (!selected || cancelling) return;
     cancelling = true;
@@ -234,16 +207,13 @@
       cancelling = false;
     }
   }
-
   function confirmDeleteSelectedWorkflow(): void {
     if (selectedWorkflow) confirmDeleteWorkflow(selectedWorkflow);
   }
-
   function confirmDeleteWorkflow(workflow: WorkflowInfo): void {
     deleteWorkflowTarget = workflow;
     confirmingDeleteWorkflow = true;
   }
-
   async function removeWorkflow(): Promise<void> {
     const target = deleteWorkflowTarget;
     if (!target || deletingWorkflow) return;
@@ -264,7 +234,6 @@
       deletingWorkflow = false;
     }
   }
-
   function onWorkflowCreated(id: string): void {
     void refresh().then(() => {
       // Land on the new workflow so its step outputs can be assigned channels.
@@ -324,71 +293,54 @@
   </div>
 </div>
 
-<DeleteRunDialog
+<ConfirmDeleteDialog
   bind:open={confirmingDelete}
-  run={selected}
+  headline="Delete this run?"
+  message={`Run ${selected?.id.slice(0, 8)} (${selected?.workflow}) will be removed from the history. ${
+    (selected?.artifacts.length ?? 0) > 0
+      ? `Delete the ${selected?.artifacts.length} artifact(s) it produced as well? Artifacts that are kept stay available in the Artifacts tab.`
+      : "It produced no artifacts."
+  }`}
+  confirmLabel="Delete artifacts too"
+  secondaryLabel="Keep artifacts"
   busy={deleting}
-  onconfirm={(withArtifacts) => void deleteRun(withArtifacts)}
+  onconfirm={() => void deleteRun(true)}
+  onsecondary={() => void deleteRun(false)}
+  oncancel={() => (confirmingDelete = false)}
 />
 
 <CreateWorkflowDialog bind:open={createOpen} onsaved={onWorkflowCreated} />
 
-<DeleteWorkflowDialog
+<ConfirmDeleteDialog
   bind:open={confirmingDeleteWorkflow}
-  workflow={deleteWorkflowTarget}
-  resetting={resettingBriefing}
+  headline={resettingBriefing ? "Reset this workflow?" : "Delete this workflow?"}
+  message={resettingBriefing
+    ? `Reset "${deleteWorkflowTarget?.id}" to its defaults? The custom name and topic selection are removed; delivery channels and scheduled tasks are kept.`
+    : `"${deleteWorkflowTarget ? workflowHeadline(deleteWorkflowTarget) : ""}" will be permanently removed and its attached delivery channels are detached. Scheduled tasks that still use this workflow must be removed first. This cannot be undone.`}
+  confirmLabel={resettingBriefing ? "Reset" : "Delete"}
   busy={deletingWorkflow}
   onconfirm={() => void removeWorkflow()}
+  oncancel={() => (confirmingDeleteWorkflow = false)}
 />
 
 <style>
-  .view {
-    display: flex;
-    flex: 1 1 auto;
-    min-width: 0;
-    min-height: 0;
-  }
+  .view { display: flex; flex: 1 1 auto; min-width: 0; min-height: 0; }
 
-  .content {
-    display: flex;
-    flex: 1 1 auto;
-    flex-direction: column;
-    min-width: 0;
-    min-height: 0;
-  }
+  .content { display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; min-height: 0; }
 
   /* Match the tab strip height to the pane headers so the top bars line up. */
-  .tabbar {
-    flex: none;
-    border-bottom: 1px solid var(--m3c-outline-variant);
-  }
+  .tabbar { flex: none; border-bottom: 1px solid var(--m3c-outline-variant); }
 
-  .tabbar :global(.divider) {
-    display: none;
-  }
+  .tabbar :global(.divider) { display: none; }
 
   .tabbar :global(.m3-container),
-  .tabbar :global(.primary > label.tall) {
-    height: 3.5rem;
-  }
+  .tabbar :global(.primary > label.tall) { height: 3.5rem; }
 
   /* Both tab pages stay mounted (hidden rather than removed) so switching
      tabs keeps pane widths, scroll positions and loaded runs intact. */
-  .tabpage {
-    display: none;
-    flex: 1 1 auto;
-    min-width: 0;
-    min-height: 0;
-  }
+.tabpage { display: none; flex: 1 1 auto; min-width: 0; min-height: 0; }
 
-  .tabpage.active {
-    display: flex;
-  }
+  .tabpage.active { display: flex; }
 
-  .row {
-    display: flex;
-    flex: 1 1 auto;
-    min-width: 0;
-    min-height: 0;
-  }
+  .row { display: flex; flex: 1 1 auto; min-width: 0; min-height: 0; }
 </style>

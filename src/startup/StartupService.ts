@@ -13,7 +13,6 @@ import type { LlmProvider } from "../capabilities/llm/LlmProvider.ts";
 import type { SearchProvider } from "../capabilities/search/SearchProvider.ts";
 import type { TextToSpeechProvider } from "../capabilities/tts/TtsProvider.ts";
 import type { MessagingProvider } from "../capabilities/messaging/MessagingProvider.ts";
-
 export interface StartupServiceDeps {
   config: AppConfig;
   bus: EventBus;
@@ -23,44 +22,31 @@ export interface StartupServiceDeps {
   socialSearch: SearchProvider;
   tts: TextToSpeechProvider;
   messaging: MessagingProvider;
-  /** Summary of the first enabled matrix delivery channel; absent = no Matrix. */
   matrix?: { roomId?: string } | null;
   jobs: number;
   workflows: string[];
 }
-
 export interface StartupServiceResult {
   report: StartupReport;
   announce: { status: "sent" | "skipped" | "failed"; detail: string };
 }
-
-/**
- * Validates every configured integration after boot and announces the result
- * to the default messaging channel (Matrix room).
- */
 export class StartupService {
   private readonly logger: Logger;
-
   constructor(private readonly deps: StartupServiceDeps) {
     this.logger = deps.logger.child("startup");
   }
-
   async run(): Promise<StartupServiceResult> {
     const validator = new StartupValidator({
       bus: this.deps.bus,
       logger: this.logger,
       checks: this.buildChecks(),
     });
-
     const report = await validator.run();
     const announce = await this.announce(report);
-
     return { report, announce };
   }
-
   private buildChecks(): StartupCheck[] {
     const { config, llm, webSearch, socialSearch, tts, messaging, matrix } = this.deps;
-
     return [
       {
         name: "llm",
@@ -124,28 +110,23 @@ export class StartupService {
       },
     ];
   }
-
   private async announce(
     report: StartupReport,
   ): Promise<StartupServiceResult["announce"]> {
     const { config, bus, messaging, matrix } = this.deps;
-
     if (!config.startup.announce) {
       this.logger.info("startup announcement disabled (set STARTUP_ANNOUNCE=true to enable)");
       return { status: "skipped", detail: "STARTUP_ANNOUNCE is disabled" };
     }
-
     if (!matrix) {
       this.logger.info("startup announcement skipped (no matrix delivery channel)");
       return { status: "skipped", detail: "Matrix not configured" };
     }
-
     const text = formatStartupReport(report, {
       jobs: this.deps.jobs,
       workflows: this.deps.workflows,
       timezone: config.timezone,
     });
-
     try {
       const sent = await messaging.send({ kind: "text", text });
       bus.publish(
@@ -163,24 +144,20 @@ export class StartupService {
     }
   }
 }
-
 export interface StartupReportMeta {
   jobs: number;
   workflows: string[];
   timezone: string;
 }
-
 export function formatStartupReport(report: StartupReport, meta: StartupReportMeta): string {
   const stamp = new Date(report.startedAt).toISOString().replace("T", " ").slice(0, 16);
   const lines: string[] = [
     `Neuretina started – ${stamp} UTC (TZ ${meta.timezone})`,
     "",
   ];
-
   for (const result of report.results) {
     lines.push(`[${result.status}] ${result.name}: ${result.detail}`);
   }
-
   const failed = report.results.filter((result) => result.status === "failed");
   lines.push("");
   lines.push(`Scheduled jobs: ${meta.jobs} · Workflows: ${meta.workflows.join(", ") || "none"}`);
@@ -189,6 +166,5 @@ export function formatStartupReport(report: StartupReport, meta: StartupReportMe
       ? "Startup validation: all checks passed."
       : `Startup validation: ${failed.length} check(s) failed (${failed.map((result) => result.name).join(", ")}).`,
   );
-
   return lines.join("\n");
 }

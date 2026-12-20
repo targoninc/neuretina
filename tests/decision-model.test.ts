@@ -18,21 +18,16 @@ import { SqliteDatabase } from "../src/infra/db/SqliteDatabase.ts";
 import { SystemOneDecisionModel } from "../src/providers/decision/SystemOneDecisionModel.ts";
 import { EventExtractor } from "../src/workflows/EventExtraction.ts";
 import { completion, stubLlm } from "./support.ts";
-
 const log = createLogger("test", { level: "error" });
 const originalFetch = globalThis.fetch;
-
 afterEach(() => {
   globalThis.fetch = originalFetch;
 });
-
 interface FetchCall {
   url: string;
   body: Record<string, unknown>;
   headers: Headers;
 }
-
-/** Replaces global fetch and records the JSON requests it receives. */
 function stubFetch(respond: () => Response): FetchCall[] {
   const calls: FetchCall[] = [];
   globalThis.fetch = (async (input: unknown, init?: RequestInit) => {
@@ -46,7 +41,6 @@ function stubFetch(respond: () => Response): FetchCall[] {
   }) as typeof fetch;
   return calls;
 }
-
 function connection(overrides: Record<string, unknown> = {}) {
   return {
     id: "conn-1",
@@ -56,7 +50,6 @@ function connection(overrides: Record<string, unknown> = {}) {
     ...overrides,
   };
 }
-
 describe("SystemOneDecisionModel", () => {
   test("posts the schema and returns the calibrated choice", async () => {
     const calls = stubFetch(() =>
@@ -79,15 +72,12 @@ describe("SystemOneDecisionModel", () => {
       endpoint: "https://api.typesafe.ai/v1/systemone",
       apiKey: "secret",
     });
-
     expect(await model.available()).toBe(true);
     expect(model.label).toBe("TypeSafe - jev-latest");
-
     const answer = await model.choose("state text", {
       instructions: "Pick the team",
       options: { billing: "payments", technical: "bugs" },
     });
-
     expect(answer).toEqual({
       choice: "billing",
       confidence: 0.81,
@@ -108,7 +98,6 @@ describe("SystemOneDecisionModel", () => {
       },
     });
   });
-
   test("unwraps the Workers AI envelope and derives a missing confidence", async () => {
     stubFetch(() =>
       Response.json({
@@ -127,7 +116,6 @@ describe("SystemOneDecisionModel", () => {
       model: "clef",
       endpoint: "https://api.cloudflare.com/client/v4/accounts/acct/ai/run/@cf/cloudflare/clef",
     });
-
     const answer = await model.choose("state", {
       instructions: "Pick",
       options: { a: "first", b: "second" },
@@ -136,7 +124,6 @@ describe("SystemOneDecisionModel", () => {
     // (0.9 - 1/2) / (1 - 1/2) = 0.8, TypeSafe's confidence definition.
     expect(answer.confidence).toBeCloseTo(0.8, 5);
   });
-
   test("verify() sends one noul question and reports the answer", async () => {
     stubFetch(() =>
       Response.json({ answers: { verify: { type: "noul", noul: 0.95 } } }),
@@ -147,10 +134,8 @@ describe("SystemOneDecisionModel", () => {
       model: "jev-latest",
       endpoint: "https://api.typesafe.ai/v1/systemone",
     });
-
     expect(await model.verify()).toBe("replied (test probability 0.95)");
   });
-
   test("surfaces the endpoint's error status", async () => {
     stubFetch(() => new Response("invalid key", { status: 401, statusText: "Unauthorized" }));
     const model = new SystemOneDecisionModel({
@@ -159,19 +144,16 @@ describe("SystemOneDecisionModel", () => {
       model: "jev-latest",
       endpoint: "https://api.typesafe.ai/v1/systemone",
     });
-
     await expect(
       model.choose("state", { instructions: "Pick", options: { a: "x", b: "y" } }),
     ).rejects.toThrow(/401 Unauthorized/);
   });
 });
-
 describe("decision provider presets", () => {
   test("builds provider-specific endpoints, rejecting incomplete ones", () => {
     expect(
       decisionModelEndpoint(connection({ baseUrl: "https://api.typesafe.ai/v1/systemone/" })),
     ).toBe("https://api.typesafe.ai/v1/systemone");
-
     expect(
       decisionModelEndpoint({
         id: "conn-2",
@@ -183,7 +165,6 @@ describe("decision provider presets", () => {
     ).toBe(
       "https://api.cloudflare.com/client/v4/accounts/abc/ai/run/@cf/cloudflare/clef-flash",
     );
-
     // Account-scoped providers need the account id.
     expect(
       decisionModelEndpoint({
@@ -193,7 +174,6 @@ describe("decision provider presets", () => {
         baseUrl: "https://api.cloudflare.com/client/v4",
       }),
     ).toBeUndefined();
-
     expect(decisionModelLabel(connection())).toBe("TypeSafe - jev-latest");
     expect(
       decisionModelLabel({
@@ -205,7 +185,6 @@ describe("decision provider presets", () => {
       }),
     ).toBe("Cloudflare - clef");
   });
-
   test("rejects malformed connection lists", () => {
     expect(parseDecisionModelConnections([connection()])).toHaveLength(1);
     expect(
@@ -214,38 +193,30 @@ describe("decision provider presets", () => {
     expect(parseDecisionModelConnections({})).toBeUndefined();
   });
 });
-
 class MapKv implements KeyValueStore {
   private readonly map = new Map<string, string>();
-
   get(key: string): string | null {
     return this.map.get(key) ?? null;
   }
-
   set(key: string, value: string): void {
     this.map.set(key, value);
   }
-
   delete(key: string): void {
     this.map.delete(key);
   }
 }
-
 describe("decision model settings", () => {
   test("stores connections as JSON and applies the active selection", () => {
     const config = loadConfig({});
     const service = new SettingsService({ kv: new MapKv(), env: {}, config });
     service.applyAll();
-
     const entry = connection({ apiKey: "key" });
     const info = service.set("DECISION_MODELS", JSON.stringify([entry]));
     expect(info.kind).toBe("json");
     expect(info.stored).toBe(true);
     expect(config.decisionModels).toEqual([entry]);
-
     service.set("DECISION_MODEL", "conn-1");
     expect(config.decisionModel).toBe("conn-1");
-
     expect(() => service.set("DECISION_MODELS", "not json")).toThrow(/valid JSON/);
     expect(() =>
       service.set("DECISION_MODELS", JSON.stringify([{ id: "x", provider: "nope" }])),
@@ -253,9 +224,7 @@ describe("decision model settings", () => {
     expect(config.decisionModels).toEqual([entry]);
   });
 });
-
 describe("EventExtractor decision model selection", () => {
-  /** Stub model that answers with one choice and counts its calls. */
   function stubDecision(
     name: string,
     choice: string,
@@ -270,7 +239,6 @@ describe("EventExtractor decision model selection", () => {
       },
     };
   }
-
   function extractorWith(options: {
     decisions: DecisionModelRegistry;
     decisionModel?: string;
@@ -278,7 +246,6 @@ describe("EventExtractor decision model selection", () => {
     const events = new EventRepository(new SqliteDatabase(":memory:"));
     events.upsert({ date: "2026-09-01", tags: ["markets"], title: "Old market event" });
     events.upsert({ date: "2026-09-02", tags: ["ai"], title: "Old AI event" });
-
     const llm = stubLlm((request) => {
       const system = request.messages[0]?.content ?? "";
       if (system.includes("extract dated events")) {
@@ -297,7 +264,6 @@ describe("EventExtractor decision model selection", () => {
       }
       return completion("{}");
     });
-
     return {
       events,
       extractor: new EventExtractor({
@@ -310,43 +276,34 @@ describe("EventExtractor decision model selection", () => {
       }),
     };
   }
-
   test("the selected hosted connection wins over the local model", async () => {
     const registry = new DecisionModelRegistry();
     let hosted = 0;
     let local = 0;
     registry.register(stubDecision("conn-1", "markets", () => hosted++));
     registry.register(stubDecision("laya", "ai", () => local++));
-
     const { extractor } = extractorWith({ decisions: registry, decisionModel: "conn-1" });
     const result = await extractor.extract({ report: "# Report", sources: [] });
-
     expect(result.events[0]?.tags).toEqual(["markets"]);
     expect(hosted).toBe(1);
     expect(local).toBe(0);
   });
-
   test("falls back to the local model when nothing is selected", async () => {
     const registry = new DecisionModelRegistry();
     let local = 0;
     registry.register(stubDecision("conn-1", "markets", () => undefined));
     registry.register(stubDecision("laya", "ai", () => local++));
-
     const { extractor } = extractorWith({ decisions: registry });
     const result = await extractor.extract({ report: "# Report", sources: [] });
-
     expect(result.events[0]?.tags).toEqual(["ai"]);
     expect(local).toBe(1);
   });
-
   test("an unknown selection falls back to the local model", async () => {
     const registry = new DecisionModelRegistry();
     let local = 0;
     registry.register(stubDecision("laya", "markets", () => local++));
-
     const { extractor } = extractorWith({ decisions: registry, decisionModel: "removed" });
     const result = await extractor.extract({ report: "# Report", sources: [] });
-
     expect(result.events[0]?.tags).toEqual(["markets"]);
     expect(local).toBe(1);
   });

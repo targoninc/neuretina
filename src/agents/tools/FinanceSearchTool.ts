@@ -3,13 +3,6 @@ import type {
   FinanceResponse,
 } from "../../capabilities/finance/FinanceProvider.ts";
 import type { Tool } from "../Tool.ts";
-
-/**
- * Lets the research agent pull structured financial and market data for
- * public companies and ETFs (quotes, financials, earnings, estimates) through
- * a finance data provider. The name carries the provider, so several
- * providers coexist as `finance.<provider>` tools.
- */
 export class FinanceSearchTool implements Tool<FinanceResponse> {
   readonly name: string;
   readonly description =
@@ -25,15 +18,12 @@ export class FinanceSearchTool implements Tool<FinanceResponse> {
     },
     required: ["question"],
   };
-
   constructor(private readonly provider: FinanceProvider) {
     this.name = `finance.${provider.name}`;
   }
-
   async execute(args: Record<string, unknown>): Promise<FinanceResponse> {
     const question = typeof args.question === "string" ? args.question.trim() : "";
     if (!question) throw new Error("`question` is required");
-
     return this.provider.lookup({ question });
   }
 }

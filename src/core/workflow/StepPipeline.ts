@@ -2,66 +2,31 @@ import type { DeliveryMessage, DeliveryRouter } from "../../delivery/DeliverySer
 import { errorMessage } from "../errors.ts";
 import type { StepDefinition, WorkflowDefinition } from "./definition.ts";
 import type { WorkflowRunContext } from "./Workflow.ts";
-
-/**
- * Restart-safe pipeline progress: the outputs of every completed step, keyed
- * by step id and then output kind, plus the delivery keys already handled.
- * JSON-serializable so it can be stored on the run.
- */
 export interface PipelineState {
   steps: Record<string, Record<string, unknown>>;
-  /** "stepId:outputKind" keys whose delivery was already attempted. */
   delivered: Record<string, true>;
-  /** The run outcome when a step halted the pipeline; a resumed run stays halted. */
   halted?: unknown;
 }
-
 export interface PipelineOptions {
-  /** Resolved workflow inputs keyed by input id. */
   inputs: Record<string, unknown>;
-  /** Raw run options the handlers may interpret (deliver, generateAudio, …). */
   options: Record<string, unknown>;
   context: WorkflowRunContext;
-  /** Progress of an earlier attempt, to skip completed steps. */
   resume?: PipelineState;
-  /** Disables output delivery for this run (defaults to enabled). */
   deliver?: boolean;
-  /** Routes deliverable outputs to the channels assigned to their step output. */
   delivery?: { workflow: string; router: DeliveryRouter };
-  /**
-   * Step id the pipeline stops after: everything up to and including it runs
-   * (and its outputs are delivered), later steps never start. Unknown ids are
-   * ignored, so a stale setting never blocks a run.
-   */
   stopAfter?: string;
 }
-
 export interface PipelineOutcome {
-  /** Outputs of every step that ran, keyed by step id. */
   outputs: Map<string, Record<string, unknown>>;
-  /** Set when a step halted the pipeline; this is the run's outcome. */
   halted?: unknown;
-  /** Channels attempted across all delivered outputs. */
   delivered: number;
 }
-
-/**
- * Executes a workflow definition as a dependency graph: every step whose
- * `after` dependencies are complete starts immediately, so independent
- * actions (e.g. TTS and event extraction) run concurrently. Steps without
- * `after` depend on every earlier step and stay sequential.
- *
- * Completed steps are checkpointed and reused on resume, and each deliverable
- * output is routed through the channels assigned to its (step, output) target.
- */
 export class StepPipeline {
   constructor(private readonly definition: WorkflowDefinition) {}
-
   async run(options: PipelineOptions): Promise<PipelineOutcome> {
     const state: PipelineState = options.resume ?? { steps: {}, delivered: {} };
     state.steps ??= {};
     state.delivered ??= {};
-
     const steps = this.definition.steps;
     // Only the prefix up to and including the stop step is eligible to run.
     const stopIndex = options.stopAfter
@@ -75,7 +40,6 @@ export class StepPipeline {
     const inFlight = new Map<string, Promise<void>>();
     const shouldDeliver = options.deliver !== false && options.delivery !== undefined;
     let delivered = 0;
-
     // Resume: completed steps are restored (replaying any missing delivery)
     // before anything new starts.
     for (const [index, step] of steps.entries()) {
@@ -88,24 +52,20 @@ export class StepPipeline {
         delivered += await this.deliverOutputs(step, saved, state, options);
       }
     }
-
     // A resumed run that already halted is done; its outputs stay available.
     if (state.halted !== undefined) {
       return { outputs, halted: state.halted, delivered };
     }
-
     let halted: unknown;
     let haltFallback: DeliveryMessage | undefined;
     let failure: unknown;
     let failed = false;
     let wake: (() => void) | null = null;
-
     const notify = (): void => {
       const resume = wake;
       wake = null;
       resume?.();
     };
-
     const start = (step: StepDefinition): void => {
       const promise = (async () => {
         try {
@@ -117,17 +77,14 @@ export class StepPipeline {
             outputs: this.visibleOutputs(step, closures, outputs),
             run: options.context,
           });
-
           const stepOutputs = result?.outputs ?? {};
           state.steps[step.id] = stepOutputs;
           outputs.set(step.id, stepOutputs);
           options.context.checkpoint?.(state);
-
           if (shouldDeliver) {
             delivered += await this.deliverOutputs(step, stepOutputs, state, options);
           }
           completed.add(step.id);
-
           if (result?.halt !== undefined && halted === undefined) {
             halted = result.halt;
             haltFallback = result.fallback;
@@ -148,10 +105,8 @@ export class StepPipeline {
       })();
       inFlight.set(step.id, promise);
     };
-
     const ready = (step: StepDefinition): boolean =>
       (dependencies.get(step.id) ?? []).every((id) => completed.has(id));
-
     while (true) {
       // Starting stops on the first failure, halt or cancellation; in-flight
       // steps still settle so their work is recorded.
@@ -168,26 +123,20 @@ export class StepPipeline {
         wake = resolve;
       });
     }
-
     options.context.signal?.throwIfAborted();
     if (failed) throw failure;
-
     if (halted !== undefined) {
       state.halted = halted;
       options.context.checkpoint?.(state);
       delivered += await this.deliverFallback(haltFallback, state, options, shouldDeliver);
       return { outputs, halted, delivered };
     }
-
     return { outputs, halted: undefined, delivered };
   }
-
-  /** Step dependencies: declared `after`, or every earlier step. */
   private dependencies(): Map<string, string[]> {
     const steps = this.definition.steps;
     const position = new Map(steps.map((step, index) => [step.id, index]));
     const dependencies = new Map<string, string[]>();
-
     for (const [index, step] of steps.entries()) {
       const after = step.after ?? steps.slice(0, index).map((entry) => entry.id);
       for (const id of after) {
@@ -198,11 +147,8 @@ export class StepPipeline {
       }
       dependencies.set(step.id, [...after]);
     }
-
     return dependencies;
   }
-
-  /** Transitive dependencies per step, for the handler's output view. */
   private closures(dependencies: Map<string, string[]>): Map<string, string[]> {
     const closures = new Map<string, string[]>();
     for (const id of dependencies.keys()) {
@@ -218,7 +164,6 @@ export class StepPipeline {
     }
     return closures;
   }
-
   private visibleOutputs(
     step: StepDefinition,
     closures: Map<string, string[]>,
@@ -235,8 +180,6 @@ export class StepPipeline {
     }
     return visible;
   }
-
-  /** Delivers each present, deliverable output of a finished step exactly once. */
   private async deliverOutputs(
     step: StepDefinition,
     stepOutputs: Record<string, unknown>,
@@ -245,14 +188,12 @@ export class StepPipeline {
   ): Promise<number> {
     const { workflow, router } = options.delivery!;
     let delivered = 0;
-
     for (const spec of step.outputs) {
       if (spec.deliver === undefined) continue;
       const key = `${step.id}:${spec.kind}`;
       if (state.delivered[key]) continue;
       const value = stepOutputs[spec.kind];
       if (value === undefined) continue;
-
       const message = spec.deliver(value);
       const channels = message
         ? router.channelsFor({ workflow, step: step.id, output: spec.kind })
@@ -260,15 +201,11 @@ export class StepPipeline {
       if (message && channels.length > 0) {
         delivered += await this.send(router, message, channels, options.context);
       }
-
       state.delivered[key] = true;
       options.context.checkpoint?.(state);
     }
-
     return delivered;
   }
-
-  /** A halting step's notice goes out to every channel assigned to the workflow. */
   private async deliverFallback(
     message: DeliveryMessage | undefined,
     state: PipelineState,
@@ -279,12 +216,10 @@ export class StepPipeline {
     const { workflow, router } = options.delivery!;
     state.delivered["(halt)"] = true;
     options.context.checkpoint?.(state);
-
     const channels = router.workflowChannels(workflow);
     if (channels.length === 0) return 0;
     return this.send(router, message, channels, options.context);
   }
-
   private async send(
     router: DeliveryRouter,
     message: DeliveryMessage,

@@ -1,25 +1,20 @@
-<script lang="ts">
-  import { Card, Chip, Icon } from "m3-svelte";
+<script lang="ts">  import { Card, Chip, Icon } from "m3-svelte";
   import iconBolt from "@ktibow/iconset-material-symbols/bolt";
   import iconCheck from "@ktibow/iconset-material-symbols/check-circle";
   import { statusFeed } from "../lib/statuses.svelte";
   import type { StatusEntry } from "../lib/statusTypes";
   import { flattenStatusEntries, orderStatusEntries } from "../lib/statusOrder";
   import StatusNode from "./StatusNode.svelte";
-
   interface Props {
-    /** Only show entries belonging to this run (correlation id). */
     runId?: string;
     title?: string;
     empty?: string;
   }
-
   let {
     runId,
     title = "Activity",
     empty = "Idle — nothing has run yet.",
   }: Props = $props();
-
   // Runs nest their sub-activities; a child without a correlation id still
   // belongs to the run when one of its ancestors carries it.
   const source = $derived.by(() => {
@@ -36,7 +31,6 @@
       return false;
     });
   });
-
   // Chronological, top to bottom; subactions nest under their parent.
   const ordered = $derived(orderStatusEntries(source));
   const flat = $derived(flattenStatusEntries(ordered));
@@ -73,9 +67,5 @@
 </Card>
 
 <style>
-  .feed {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-  }
+  .feed { display: flex; flex-direction: column; gap: 2px; }
 </style>

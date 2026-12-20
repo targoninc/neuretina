@@ -17,7 +17,6 @@ import {
 } from "../src/capabilities/llm/LlmProviders.ts";
 import { createFinanceProviders } from "../src/providers/finance/createFinanceProvider.ts";
 import { createSearchProviders } from "../src/providers/search/createSearchProvider.ts";
-
 describe("search connections", () => {
   test("parses one connection per provider and rejects duplicates or unknown providers", () => {
     const connections = [
@@ -36,29 +35,24 @@ describe("search connections", () => {
     expect(parseSearchConnections("nope")).toBeUndefined();
     expect(isSearchConnection({ id: "a", provider: "exa", baseUrl: "https://api.exa.ai" })).toBe(true);
   });
-
   test("builds one provider per connection and skips invalid or duplicate rows", () => {
     const providers = createSearchProviders([
       { id: "a", provider: "perplexity", baseUrl: "https://api.perplexity.ai", apiKey: "k" },
       { id: "b", provider: "perplexity", baseUrl: "https://duplicate" },
       { id: "c", provider: "exa", baseUrl: "https://api.exa.ai" },
     ]);
-
     expect(providers.map((provider) => provider.name)).toEqual(["perplexity", "exa"]);
   });
-
   test("selects the active connection, falling back to the first", () => {
     const connections = [
       { id: "a", provider: "perplexity" as const, baseUrl: "https://api.perplexity.ai" },
       { id: "b", provider: "exa" as const, baseUrl: "https://api.exa.ai" },
     ];
-
     expect(activeSearchConnection(connections, "b")?.id).toBe("b");
     expect(activeSearchConnection(connections, "missing")?.id).toBe("a");
     expect(activeSearchConnection([], "b")).toBeUndefined();
   });
 });
-
 describe("llm connections", () => {
   test("parses provider+model pairings and rejects unknown or incomplete rows", () => {
     const connections = [
@@ -87,7 +81,6 @@ describe("llm connections", () => {
     expect(parseLlmConnections("nope")).toBeUndefined();
     expect(isLlmConnection(connections[1])).toBe(true);
   });
-
   test("selects the active connection and treats keyless providers as configured", () => {
     const connections = [
       {
@@ -104,11 +97,9 @@ describe("llm connections", () => {
         baseUrl: "http://localhost:11434/v1",
       },
     ];
-
     expect(activeLlmConnection(connections, "b")?.id).toBe("b");
     expect(activeLlmConnection(connections, "missing")?.id).toBe("a");
     expect(activeLlmConnection([], "b")).toBeUndefined();
-
     expect(isLlmConnectionConfigured(connections[0])).toBe(true);
     expect(isLlmConnectionConfigured(connections[1])).toBe(true);
     expect(
@@ -122,7 +113,6 @@ describe("llm connections", () => {
     expect(isLlmConnectionConfigured(undefined)).toBe(false);
   });
 });
-
 describe("finance connections", () => {
   test("requires a model exactly for the providers that take one", () => {
     expect(
@@ -140,7 +130,6 @@ describe("finance connections", () => {
       isFinanceConnection({ id: "b", provider: "yahoo", baseUrl: "https://query1.finance.yahoo.com" }),
     ).toBe(true);
   });
-
   test("parses the OAuth Yahoo connection and builds every provider", () => {
     const connections = parseFinanceConnections([
       {
@@ -159,7 +148,6 @@ describe("finance connections", () => {
         apiKey: "k",
       },
     ]);
-
     expect(connections).toEqual([
       {
         id: "y",

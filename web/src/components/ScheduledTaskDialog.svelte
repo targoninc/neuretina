@@ -1,33 +1,27 @@
-<script lang="ts">
-  import { Button, Dialog, Select, Switch, TextFieldOutlined } from "m3-svelte";
+<script lang="ts">  import { Button, Dialog, Select, Switch, TextFieldOutlined } from "m3-svelte";
   import iconMic from "@ktibow/iconset-material-symbols/mic";
   import iconMicOff from "@ktibow/iconset-material-symbols/mic-off";
   import type { ScheduledJob, WorkflowInfo } from "../lib/api";
   import { commands } from "../lib/commands";
-  import { reportError, reportSuccess } from "../lib/feedback";
-
+  import { runAction } from "../lib/feedback";
   interface Props {
     open: boolean;
     workflows: WorkflowInfo[];
     defaultCron?: string;
     onsaved: (job: ScheduledJob) => void;
   }
-
   let { open = $bindable(), workflows, defaultCron = "0 7 * * *", onsaved }: Props = $props();
-
   let name = $state("");
   let cron = $state(defaultCron);
   let workflow = $state("");
   let voiceEnabled = $state(true);
   let saving = $state(false);
-
   const workflowOptions = $derived(
     workflows.map((entry) => ({ text: entry.title || entry.id, value: entry.id })),
   );
   const canSave = $derived(
     !saving && name.trim() !== "" && cron.trim() !== "" && workflow !== "",
   );
-
   // Reset the form each time the dialog opens.
   $effect(() => {
     if (!open) return;
@@ -36,35 +30,32 @@
     workflow = workflows[0]?.id ?? "";
     voiceEnabled = true;
   });
-
   async function save(): Promise<void> {
     if (!canSave) return;
-    saving = true;
-    try {
-      const job = await commands.jobs.create({
-        name: name.trim(),
-        cron: cron.trim(),
-        workflow,
-        input: { generateAudio: voiceEnabled },
-      });
-      onsaved(job);
-      reportSuccess(`Task "${job.name}" added`);
-      open = false;
-    } catch (error) {
-      reportError(error);
-    } finally {
-      saving = false;
-    }
+    const job = await runAction(
+      (busy) => (saving = busy),
+      () =>
+        commands.jobs.create({
+          name: name.trim(),
+          cron: cron.trim(),
+          workflow,
+          input: { generateAudio: voiceEnabled },
+        }),
+      (created) => `Task "${created.name}" added`,
+    );
+    if (!job) return;
+    onsaved(job);
+    open = false;
   }
 </script>
 
 <Dialog headline="Add scheduled task" bind:open>
-  <div class="task-form">
+  <div class="form-stack">
     <TextFieldOutlined label="Name" bind:value={name} enter={() => void save()} />
     <TextFieldOutlined label="Cron expression" bind:value={cron} enter={() => void save()} />
     <Select label="Workflow" options={workflowOptions} bind:value={workflow} />
     <label
-      class="voice-toggle"
+      class="inline-toggle"
       title={voiceEnabled
         ? "Voice + text — switch off for text-only delivery"
         : "Text only — switch on to include the voice message"}
@@ -84,20 +75,4 @@
   {/snippet}
 </Dialog>
 
-<style>
-  .task-form {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-large);
-  }
 
-  .voice-toggle {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-small);
-    color: var(--m3c-on-surface-variant);
-    font-size: var(--font-medium);
-    cursor: pointer;
-    user-select: none;
-  }
-</style>

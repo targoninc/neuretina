@@ -10,31 +10,20 @@ import { WebFetchTool } from "../agents/tools/WebFetchTool.ts";
 import type { SearchProvider, SearchRecency } from "../capabilities/search/SearchProvider.ts";
 import { NewsSearchProvider } from "../providers/search/NewsSearchProvider.ts";
 import type { ReportStore } from "../domain/reports/ReportRepository.ts";
-
 export interface ResearchToolDefaults {
   resultsPerProvider: number;
   recency: SearchRecency;
   language: string;
   searchDomains: string[];
 }
-
 export interface ResearchToolDeps {
   webSearch: SearchProvider;
-  /** All configured web providers; one `search.<name>` tool each. */
   searchProviders?: SearchProvider[];
   socialSearch: SearchProvider;
-  /** Keyless news search used when a web provider fails; injectable for tests. */
   fallbackSearch?: SearchProvider;
   reports: ReportStore;
   defaults: ResearchToolDefaults;
 }
-
-/**
- * The shared research toolbox: optional Wikipedia, one `search.<provider>` tool
- * per configured web provider, social search and past reports. Callers add
- * their own extras (finance, report lookup) and wrap the list in code mode
- * where useful.
- */
 export function createResearchTools(
   deps: ResearchToolDeps,
   options: {
@@ -56,7 +45,6 @@ export function createResearchTools(
       defaultLimit: defaults.resultsPerProvider,
       language,
     });
-
   return [
     ...(options.wikipedia
       ? [

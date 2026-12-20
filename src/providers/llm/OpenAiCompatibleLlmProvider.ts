@@ -11,7 +11,6 @@ import type {
   LlmProvider,
   LlmToolCall,
 } from "../../capabilities/llm/LlmProvider.ts";
-
 export interface OpenAiCompatibleLlmOptions {
   apiKey?: string;
   baseUrl: string;
@@ -20,23 +19,18 @@ export interface OpenAiCompatibleLlmOptions {
   timeoutMs?: number;
   sessionId?: string;
   userAgent?: string;
-  /** Set false for local servers that accept requests without a key. */
   apiKeyRequired?: boolean;
 }
-
 export class OpenAiCompatibleLlmProvider implements LlmProvider {
   readonly name: string;
   readonly defaultModel: string;
   readonly sessionId: string;
   readonly userAgent: string;
-
   private readonly apiKey?: string;
   private readonly baseUrl: string;
   private readonly client: OpenAI | null;
   private readonly apiKeyRequired: boolean;
-  /** OpenCode endpoints require their routing/session header; others don't. */
   private readonly openCode: boolean;
-
   constructor(options: OpenAiCompatibleLlmOptions) {
     this.name = options.name ?? "openai-compatible";
     this.defaultModel = options.defaultModel;
@@ -56,19 +50,15 @@ export class OpenAiCompatibleLlmProvider implements LlmProvider {
         })
       : null;
   }
-
   get configured(): boolean {
     return this.client !== null;
   }
-
-  /** Verifies the key/endpoint without spending tokens on a completion. */
   async verify(): Promise<string> {
     if (this.apiKeyRequired && !this.apiKey) {
       throw new ConfigurationError(
         "LLM provider is not configured. Add an API key for your OpenAI-compatible endpoint in Settings.",
       );
     }
-
     const response = await requestJson<{ data?: unknown[] }>(
       this.name,
       `${this.baseUrl.replace(/\/$/, "")}/models`,
@@ -80,18 +70,15 @@ export class OpenAiCompatibleLlmProvider implements LlmProvider {
         },
       },
     );
-
     const models = Array.isArray(response.data) ? response.data.length : undefined;
     return models !== undefined ? `reachable, ${models} models` : "reachable";
   }
-
   async complete(request: LlmCompletionRequest): Promise<LlmCompletionResult> {
     if (!this.client) {
       throw new ConfigurationError(
         "LLM provider is not configured. Add an API key for your OpenAI-compatible endpoint in Settings.",
       );
     }
-
     try {
       const completion = await this.client.chat.completions.create(
         {
@@ -123,7 +110,6 @@ export class OpenAiCompatibleLlmProvider implements LlmProvider {
           ...(request.signal ? { signal: request.signal } : {}),
         },
       );
-
       const choice = completion.choices[0];
       const message = choice?.message;
       const usageRecord = completion.usage as unknown;
@@ -132,7 +118,6 @@ export class OpenAiCompatibleLlmProvider implements LlmProvider {
         numericField(usageRecord, "prompt_tokens") ?? numericField(usageRecord, "input_tokens");
       const outputTokens =
         numericField(usageRecord, "completion_tokens") ?? numericField(usageRecord, "output_tokens");
-
       return {
         text: message?.content ?? "",
         toolCalls: (message?.tool_calls ?? [])
@@ -159,13 +144,10 @@ export class OpenAiCompatibleLlmProvider implements LlmProvider {
     }
   }
 }
-
 function numericField(value: unknown, key: string): number | undefined {
   if (!value || typeof value !== "object") return undefined;
   return numberField(value as Record<string, unknown>, key);
 }
-
-/** OpenCode's gateway (opencode.ai / opencode.com and subdomains). */
 function isOpenCodeEndpoint(baseUrl: string): boolean {
   try {
     const host = new URL(baseUrl).hostname.toLowerCase();
@@ -175,7 +157,6 @@ function isOpenCodeEndpoint(baseUrl: string): boolean {
     return false;
   }
 }
-
 function parseToolCall(call: { id: string; function: { name: string; arguments: string } }): LlmToolCall {
   let args: Record<string, unknown> = {};
   try {
@@ -186,7 +167,6 @@ function parseToolCall(call: { id: string; function: { name: string; arguments: 
   }
   return { id: call.id, name: call.function.name, arguments: args };
 }
-
 function toOpenAiMessage(message: LlmMessage): OpenAI.Chat.Completions.ChatCompletionMessageParam {
   if (message.role === "tool") {
     return {
@@ -195,7 +175,6 @@ function toOpenAiMessage(message: LlmMessage): OpenAI.Chat.Completions.ChatCompl
       content: message.content,
     };
   }
-
   if (message.role === "assistant" && message.toolCalls && message.toolCalls.length > 0) {
     return {
       role: "assistant",
@@ -207,7 +186,6 @@ function toOpenAiMessage(message: LlmMessage): OpenAI.Chat.Completions.ChatCompl
       })),
     };
   }
-
   return {
     role: message.role,
     content: message.content,

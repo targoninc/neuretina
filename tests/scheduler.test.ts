@@ -11,15 +11,12 @@ import { JobRepository } from "../src/domain/jobs/JobRepository.ts";
 import { WorkflowRunRepository } from "../src/domain/runs/WorkflowRunRepository.ts";
 import type { Workflow } from "../src/core/workflow/Workflow.ts";
 import { stubWorkflow } from "./support.ts";
-
 const log = createLogger("test", { level: "error" });
 let activeScheduler: Scheduler | null = null;
-
 afterEach(() => {
   activeScheduler?.stop();
   activeScheduler = null;
 });
-
 function setup(workflow: Workflow) {
   const db = new SqliteDatabase(":memory:");
   const bus = new EventBus(new EventStore(db), log);
@@ -38,7 +35,6 @@ function setup(workflow: Workflow) {
   activeScheduler = scheduler;
   return { scheduler, jobs, bus, runs };
 }
-
 describe("cron validation", () => {
   test("accepts valid expressions and rejects invalid ones", () => {
     expect(() => Scheduler.validateCron("0 7 * * *")).not.toThrow();
@@ -48,7 +44,6 @@ describe("cron validation", () => {
     expect(() => Scheduler.validateCron("0 0 30 2 *")).toThrow(/Invalid cron/);
   });
 });
-
 describe("Scheduler", () => {
   test("runs a job's workflow manually and records the result", async () => {
     const calls: unknown[] = [];
@@ -60,20 +55,15 @@ describe("Scheduler", () => {
         return { ok: true };
       },
     });
-
     const { scheduler, jobs, bus } = setup(workflow);
     const job = jobs.create({ name: "test job", cron: "0 7 * * *", workflow: "recording", input: { a: 1 } });
-
     const events: string[] = [];
     bus.subscribe("job.*", (event) => events.push(event.topic));
-
     await scheduler.runNow(job);
-
     expect(calls).toEqual([{ a: 1 }]);
     expect(jobs.get(job.id).lastStatus).toBe("success");
     expect(events).toEqual(["job.started", "job.finished"]);
   });
-
   test("records failures without throwing", async () => {
     const workflow: Workflow = stubWorkflow({
       id: "failing",
@@ -82,27 +72,21 @@ describe("Scheduler", () => {
         throw new Error("nope");
       },
     });
-
     const { scheduler, jobs } = setup(workflow);
     const job = jobs.create({ name: "failing job", cron: "0 7 * * *", workflow: "failing" });
-
     await expect(scheduler.runNow(job)).resolves.toBeUndefined();
     expect(jobs.get(job.id).lastStatus).toBe("failed");
   });
-
   test("registers enabled jobs and skips disabled ones", () => {
     const workflow: Workflow = stubWorkflow({
       id: "noop",
       description: "does nothing",
       run: async () => undefined,
     });
-
     const { scheduler, jobs } = setup(workflow);
     jobs.create({ name: "enabled", cron: "0 7 * * *", workflow: "noop", enabled: true });
     jobs.create({ name: "disabled", cron: "0 7 * * *", workflow: "noop", enabled: false });
-
     scheduler.reload();
     expect(scheduler.registeredCount).toBe(1);
   });
 });
-

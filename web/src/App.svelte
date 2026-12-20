@@ -1,5 +1,4 @@
-<script lang="ts">
-  import { onMount, untrack } from "svelte";
+<script lang="ts">  import { onMount, untrack } from "svelte";
   import { Chip, Icon, NavigationRail, NavigationRailItem, Snackbar } from "m3-svelte";
   import iconArticle from "@ktibow/iconset-material-symbols/article";
   import iconBolt from "@ktibow/iconset-material-symbols/bolt";
@@ -29,16 +28,13 @@
   import ArtifactsView from "./components/ArtifactsView.svelte";
   import EventsView from "./components/EventsView.svelte";
   import SettingsView from "./components/SettingsView.svelte";
-
   const tab = $derived(router.current.tab);
   const config = $derived(configState.value);
-
   // A delivery link carries a report's anonymous token; without a session it
   // renders as a bare read-only view instead of the login gate.
   const sharedToken = $derived(
     router.current.tab === "reports" ? (router.current.query.token ?? null) : null,
   );
-
   const nav = [
     { label: "Reports", value: "reports", icon: iconArticle },
     { label: "Topics", value: "topics", icon: iconLabel },
@@ -49,7 +45,6 @@
     { label: "Live events", value: "events", icon: iconHistory },
     { label: "Settings", value: "settings", icon: iconSettings },
   ] as const;
-
   const integrations = $derived(
     config
       ? [
@@ -61,7 +56,6 @@
         ]
       : [],
   );
-
   // One pill for the whole engine: green when the event stream is live and
   // every integration is configured, amber when the stream is live but some
   // integrations are missing, red when the event stream is down.
@@ -90,7 +84,6 @@
       detail: "All integrations configured, events live",
     };
   });
-
   const healthTone = $derived(
     health.state === "up"
       ? "tone-success"
@@ -100,7 +93,6 @@
           ? "tone-error"
           : "",
   );
-
   // The backend rejects every data call until the site is unlocked, so the
   // feeds only run while a session exists. The calls are untracked: starting
   // the event stream reads its cursor state, and tracking that would restart
@@ -123,7 +115,6 @@
         statusFeed.stop();
       });
   });
-
   onMount(() => {
     void authState.load();
     const stopHoverPopovers = mountHoverPopovers();
@@ -217,74 +208,30 @@
 <Snackbar />
 
 <style>
-  .boot {
-    display: grid;
-    place-items: center;
-    height: 100dvh;
-  }
+  .boot { display: grid; place-items: center; height: 100dvh; }
 
-  .shell {
-    display: flex;
-    height: 100dvh;
-    overflow: hidden;
-  }
+  .shell { display: flex; height: 100dvh; overflow: hidden; }
 
   /* The M3 rail reserves 44/56px; tighten it to align the pill with the items. */
   /* Structural: the brand's -2rem margin cancels this padding so the header
      line lands exactly on the pane header line. */
-  .shell :global(.rail.rail) {
-    padding-top: 2rem;
-    padding-bottom: 1.25rem;
-  }
+.shell :global(.rail.rail) { padding-top: 2rem; padding-bottom: 1.25rem; }
 
   /* Matches the pane headings: same height, type and hairline, with the
      negative margins cancelling the rail padding so the line continues.
      The rail lives in an .m3-container, which forces border-box sizing; the
      panes are content-box, so opt out to keep the same total height. */
-  .brand {
-    box-sizing: content-box;
-    display: flex;
-    align-items: center;
-    height: 3.5rem;
-    margin: -2rem -20px 0;
-    padding: 0 20px;
-    border-bottom: 1px solid var(--m3c-outline-variant);
-  }
+.brand { box-sizing: content-box; display: flex; align-items: center; height: 3.5rem; margin: -2rem -20px 0; padding: 0 20px; border-bottom: 1px solid var(--m3c-outline-variant); }
 
-  .brand h2 {
-    font-size: var(--font-medium);
-    font-weight: 600;
-    line-height: 1.4;
-  }
+  .brand h2 { font-size: var(--font-medium); font-weight: 600; line-height: 1.4; }
 
-  .rail-footer {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    margin-top: auto;
-    padding: 0 20px;
-  }
+  .rail-footer { display: flex; flex-direction: column; align-items: flex-start; margin-top: auto; padding: 0 20px; }
 
-  .health :global(button.m3-container) {
-    border-color: transparent;
-  }
+  .health :global(button.m3-container) { border-color: transparent; }
 
-  .account {
-    display: flex;
-    align-items: center;
-    gap: var(--space-small);
-    max-width: 100%;
-    margin-top: var(--space-small);
-  }
+  .account { display: flex; align-items: center; gap: var(--space-small); max-width: 100%; margin-top: var(--space-small); }
 
-  .username {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    color: var(--m3c-on-surface-variant);
-    font-size: var(--font-small);
-  }
+  .username { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--m3c-on-surface-variant); font-size: var(--font-small); }
 
   .logout {
     display: inline-flex;
@@ -301,7 +248,5 @@
     cursor: pointer;
   }
 
-  .logout:hover {
-    background-color: var(--m3c-surface-container-high);
-  }
+  .logout:hover { background-color: var(--m3c-surface-container-high); }
 </style>

@@ -1,15 +1,9 @@
 import { NotFoundError } from "../../core/errors.ts";
 import { parseJsonObject } from "../../core/json.ts";
 import type { SqliteDatabase } from "../../infra/db/SqliteDatabase.ts";
-
-/** The context the engine ships with; owns the default topics/jobs/artifacts. */
+import { all, get, run } from "../../infra/db/sql.ts";
 export const DEFAULT_CONTEXT_ID = "default";
 export const DEFAULT_CONTEXT_NAME = "Default";
-
-/**
- * A named scope a workflow runs in: it owns topics, scheduled jobs and the
- * artifacts its runs produce, plus per-context settings.
- */
 export interface AppContext {
   id: string;
   name: string;
@@ -18,23 +12,18 @@ export interface AppContext {
   createdAt: number;
   updatedAt: number;
 }
-
 export interface CreateContextInput {
   id?: string;
   name: string;
   description?: string;
   settings?: Record<string, unknown>;
 }
-
-/** Storage-agnostic context store; swap the implementation without touching consumers. */
 export interface ContextStore {
   list(): AppContext[];
   get(id: string): AppContext;
   create(input: CreateContextInput): AppContext;
-  /** Creates the context when missing (used to seed the default one). */
   ensure(input: CreateContextInput): AppContext;
 }
-
 interface ContextRow {
   id: string;
   name: string;
@@ -43,25 +32,16 @@ interface ContextRow {
   created_at: number;
   updated_at: number;
 }
-
 export class ContextRepository implements ContextStore {
   constructor(private readonly db: SqliteDatabase) {}
-
   list(): AppContext[] {
-    const rows = this.db.raw
-      .query<ContextRow, []>("SELECT * FROM contexts ORDER BY created_at ASC")
-      .all();
-    return rows.map(toContext);
+    return all<ContextRow>(this.db, "SELECT * FROM contexts ORDER BY created_at ASC").map(toContext);
   }
-
   get(id: string): AppContext {
-    const row = this.db.raw
-      .query<ContextRow, [string]>("SELECT * FROM contexts WHERE id = ?")
-      .get(id);
+    const row = get<ContextRow>(this.db, "SELECT * FROM contexts WHERE id = ?", id);
     if (!row) throw new NotFoundError(`Context ${id} not found`);
     return toContext(row);
   }
-
   create(input: CreateContextInput): AppContext {
     const now = Date.now();
     const context: AppContext = {
@@ -72,36 +52,27 @@ export class ContextRepository implements ContextStore {
       createdAt: now,
       updatedAt: now,
     };
-
-    this.db.raw
-      .query(
-        `INSERT INTO contexts (id, name, description, settings, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?)`,
-      )
-      .run(
-        context.id,
-        context.name,
-        context.description ?? null,
-        JSON.stringify(context.settings),
-        context.createdAt,
-        context.updatedAt,
-      );
-
+    run(
+      this.db,
+      `INSERT INTO contexts (id, name, description, settings, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      context.id,
+      context.name,
+      context.description ?? null,
+      JSON.stringify(context.settings),
+      context.createdAt,
+      context.updatedAt,
+    );
     return context;
   }
-
   ensure(input: CreateContextInput): AppContext {
     const id = input.id ?? crypto.randomUUID();
-    const existing = this.db.raw
-      .query<ContextRow, [string]>("SELECT * FROM contexts WHERE id = ?")
-      .get(id);
+    const existing = get<ContextRow>(this.db, "SELECT * FROM contexts WHERE id = ?", id);
     return existing ? toContext(existing) : this.create({ ...input, id });
   }
 }
-
 function toContext(row: ContextRow): AppContext {
   const settings = parseJsonObject(row.settings);
-
   return {
     id: row.id,
     name: row.name,

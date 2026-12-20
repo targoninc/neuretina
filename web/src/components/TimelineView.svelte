@@ -1,32 +1,24 @@
-<script lang="ts">
-  import { Icon } from "m3-svelte";
+<script lang="ts">  import { Icon } from "m3-svelte";
   import iconViewStream from "@ktibow/iconset-material-symbols/view-stream";
   import iconViewWeek from "@ktibow/iconset-material-symbols/view-week";
   import { commands } from "../lib/commands";
   import type { ArtifactInfo, TimelineEvent } from "../lib/api";
   import { reportError } from "../lib/feedback";
-  import type { TimelineLabelEntry } from "../lib/timeline";
+  import { timelineEventIds, type TimelineLabelEntry } from "../lib/timeline";
   import { timelinePrefs, type TimelineOrientation } from "../lib/timeline.svelte";
   import HorizontalTimeline from "./HorizontalTimeline.svelte";
   import TimelinePopover from "./TimelinePopover.svelte";
   import VerticalTimeline from "./VerticalTimeline.svelte";
-
   interface Props {
     artifact: ArtifactInfo;
-    /** Preloaded events (anonymous share view); otherwise loaded over the session. */
     events?: TimelineEvent[];
   }
-
   let { artifact, events: preloadedEvents }: Props = $props();
-
   const popoverId = `${crypto.randomUUID()}-popover`;
-
   let fetchedEvents = $state<TimelineEvent[] | null>(null);
   let fetching = $state(true);
-
   const events = $derived(preloadedEvents ?? fetchedEvents);
   const loading = $derived(preloadedEvents === undefined && fetching);
-
   interface ActivePopover {
     key: string;
     events: TimelineEvent[];
@@ -34,13 +26,7 @@
     y: number;
     above: boolean;
   }
-
   let activePopover = $state<ActivePopover | null>(null);
-
-  /**
-   * Popovers are fixed-position and driven by JS: the horizontal track scrolls,
-   * and an absolutely positioned popover would be clipped by the scroll box.
-   */
   function openPopover(event: MouseEvent | FocusEvent, entry: TimelineLabelEntry): void {
     const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
     const width = Math.min(448, window.innerWidth * 0.8);
@@ -53,19 +39,10 @@
       above,
     };
   }
-
   function closePopover(): void {
     activePopover = null;
   }
-
-  const eventIds = $derived(
-    Array.isArray(artifact.metadata.eventIds)
-      ? artifact.metadata.eventIds.filter(
-          (id): id is string => typeof id === "string" && id.length > 0,
-        )
-      : [],
-  );
-
+  const eventIds = $derived(timelineEventIds(artifact));
   $effect(() => {
     if (preloadedEvents !== undefined) return;
     const ids = eventIds;
@@ -90,9 +67,7 @@
       cancelled = true;
     };
   });
-
   const orientation = $derived(timelinePrefs.orientation);
-
   function setOrientation(next: TimelineOrientation): void {
     timelinePrefs.setOrientation(next);
   }
@@ -102,7 +77,7 @@
   <div class="timeline-head">
     <span class="timeline-title">Timeline</span>
     {#if events}
-      <span class="timeline-count" title={`${events.length} event(s)`}>{events.length}</span>
+      <span class="count-badge" title={`${events.length} event(s)`}>{events.length}</span>
     {/if}
     <span class="view-toggle" role="group" aria-label="Timeline orientation">
       <button
@@ -162,37 +137,13 @@
 </div>
 
 <style>
-  .timeline-view {
-    display: flex;
-    flex-direction: column;
-  }
+  .timeline-view { display: flex; flex-direction: column; }
 
-  .timeline-head {
-    display: flex;
-    align-items: center;
-    gap: var(--space-small);
-    margin-bottom: var(--space-small);
-  }
+  .timeline-head { display: flex; align-items: center; gap: var(--space-small); margin-bottom: var(--space-small); }
 
-  .timeline-title {
-    font-size: var(--font-medium);
-    font-weight: 600;
-  }
+  .timeline-title { font-size: var(--font-medium); font-weight: 600; }
 
-  .timeline-count {
-    padding: 0 var(--space-small);
-    border-radius: var(--m3-shape-full);
-    background-color: var(--m3c-surface-container-highest);
-    color: var(--m3c-on-surface-variant);
-    font-size: var(--font-small);
-    line-height: 1.5;
-  }
-
-  .view-toggle {
-    display: inline-flex;
-    gap: var(--space-small);
-    margin-left: auto;
-  }
+  .view-toggle { display: inline-flex; gap: var(--space-small); margin-left: auto; }
 
   .view {
     display: inline-flex;
@@ -208,12 +159,7 @@
     cursor: pointer;
   }
 
-  .view:hover {
-    background-color: var(--m3c-surface-container-high);
-  }
+  .view:hover { background-color: var(--m3c-surface-container-high); }
 
-  .view.active {
-    background-color: var(--m3c-tertiary-container);
-    color: var(--m3c-on-tertiary-container);
-  }
+  .view.active { background-color: var(--m3c-tertiary-container); color: var(--m3c-on-tertiary-container); }
 </style>

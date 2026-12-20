@@ -2,74 +2,53 @@ import type { LlmProvider } from "../capabilities/llm/LlmProvider.ts";
 import type { CostTracker } from "../core/cost/CostTracker.ts";
 import { isoDate } from "../core/dates.ts";
 import { errorMessage } from "../core/errors.ts";
+import { stringArray } from "../core/records.ts";
 import { extractJson } from "../core/json.ts";
 import type { Logger } from "../core/logger.ts";
 import { textSimilarity, tokenSimilarity, wordCount } from "../core/text.ts";
 import type { DecisionModelRegistry } from "../capabilities/decision/DecisionModel.ts";
 import type { ReportSource } from "../domain/reports/ReportRepository.ts";
 import type { EventStore, TimelineEvent } from "../domain/events/EventRepository.ts";
-
-/** Title similarity at which two events are treated as potential duplicates. */
 const DUPLICATE_THRESHOLD = 0.6;
-/** On the same day a looser title match is enough to review. */
 const SAME_DAY_THRESHOLD = 0.45;
-/** Close days use a looser match than unrelated dates (reworded coverage). */
 const NEAR_DAY_THRESHOLD = 0.5;
 const NEAR_DAY_WINDOW_DAYS = 2;
-/** Most existing duplicate pairs one extraction may review; bounds LLM cost. */
 const MAX_DEDUPE_REVIEWS = 8;
-/** Confidence a selected tag must reach to be applied. */
 const TAG_CONFIDENCE = 0.5;
-/** Most events one report may contribute. */
 const MAX_EVENTS_PER_REPORT = 8;
-/** Hard cap on title length; the prompts ask the model for 4-5 words. */
 const MAX_TITLE_WORDS = 7;
-/** A clause before a colon/dash is kept only when it is at least this long. */
 const MIN_TITLE_CLAUSE = 2;
-/** Function words that make a poor end to a shortened title. */
 const TRAILING_STOPWORDS = new Set([
   "a", "an", "and", "as", "at", "by", "for", "from", "in", "into", "of", "on",
   "or", "over", "the", "to", "with",
 ]);
-
 export interface EventSuggestion {
   date: string;
   entities: string[];
   title: string;
   description: string;
 }
-
 export interface ExtractionResult {
-  /** Events inserted or updated, in suggestion order. */
   events: TimelineEvent[];
-  /** Tags invented during this extraction. */
   newTags: string[];
-  /** Stored duplicates that were merged away during this extraction. */
   merged: number;
 }
-
 export interface EventExtractorDeps {
   llm: LlmProvider;
   events: EventStore;
   logger: Logger;
-  /** Model used for the tag decision step; defaults to the provider's model. */
   tagModel?: string;
-  /** Local decision models (Laya) for the tag choice; optional. */
   decisions?: DecisionModelRegistry;
-  /** Selected hosted decision-model connection id; empty uses the local model. */
   decisionModel?: string;
-  /** Minimum confidence before the decision model's pick is used. */
   decisionConfidence?: number;
   cost?: CostTracker;
   sessionId?: string;
   signal?: AbortSignal;
 }
-
 interface Candidate {
   event: TimelineEvent;
   score: number;
 }
-
 interface ReviewedEvent {
   id: string;
   date: string;
@@ -77,19 +56,8 @@ interface ReviewedEvent {
   title: string;
   description: string;
 }
-
-/**
- * Turns a finished report into dated events:
- * suggestions → potential duplicates (edit distance + shared key terms,
- * thresholded) → LLM review of the candidates → upsert.
- *
- * Tags come from a decision step over the existing tag list plus "other".
- * "other" (or no confident match) asks the LLM for a new tag, which joins the
- * list for the following events — so the list stays small and reusable.
- */
 export class EventExtractor {
   constructor(private readonly deps: EventExtractorDeps) {}
-
   async extract(input: {
     reportId?: string;
     report: string;
@@ -100,7 +68,6 @@ export class EventExtractor {
     const tagOptions = this.deps.events.tags();
     const events: TimelineEvent[] = [];
     const newTags: string[] = [];
-
     for (const suggestion of suggestions) {
       const candidates = findCandidates(suggestion, known);
       const reviewed = candidates.length > 0 ? await this.review(suggestion, candidates) : undefined;
@@ -115,32 +82,22 @@ export class EventExtractor {
         description: reviewed?.description ?? suggestion.description,
         sourceReportId: input.reportId,
       });
-
       events.push(event);
       const index = known.findIndex((entry) => entry.id === event.id);
       if (index >= 0) known[index] = event;
       else known.unshift(event);
     }
-
     // Duplicates that slipped through earlier runs (or were extracted before
     // this pass existed) are merged here, so timelines stay readable.
     const merged = await this.dedupeExisting();
-
     return { events, newTags, merged };
   }
-
-  /**
-   * Reviews and merges duplicates among the stored events themselves. Each
-   * event takes part in at most one merge per run, and the number of LLM
-   * reviews is capped. Returns how many duplicates were merged away.
-   */
   private async dedupeExisting(): Promise<number> {
     const pairs = findDuplicatePairs(this.deps.events.list({ limit: 500 })).slice(
       0,
       MAX_DEDUPE_REVIEWS,
     );
     let merged = 0;
-
     for (const { keep, drop, score } of pairs) {
       // An earlier merge may already have removed one of the pair.
       if (!this.exists(keep.id) || !this.exists(drop.id)) continue;
@@ -154,7 +111,6 @@ export class EventExtractor {
         [{ event: keep, score }],
       );
       if (!reviewed) continue;
-
       const target = this.deps.events.get(reviewed.id);
       this.deps.events.upsert({
         id: target.id,
@@ -168,10 +124,8 @@ export class EventExtractor {
       this.deps.events.remove(drop.id);
       merged += 1;
     }
-
     return merged;
   }
-
   private exists(id: string): boolean {
     try {
       this.deps.events.get(id);
@@ -180,8 +134,6 @@ export class EventExtractor {
       return false;
     }
   }
-
-  /** One LLM call: dated events learned from the report and its sources. */
   private async suggest(input: {
     report: string;
     sources: ReportSource[];
@@ -195,7 +147,6 @@ export class EventExtractor {
         snippet: source.snippet,
       })),
     })) as { events?: unknown } | undefined;
-
     if (!Array.isArray(parsed?.events)) return [];
     const suggestions: EventSuggestion[] = [];
     for (const entry of parsed.events) {
@@ -214,8 +165,6 @@ export class EventExtractor {
     }
     return suggestions;
   }
-
-  /** LLM review of the potential duplicates: same event (update) or new? */
   private async review(
     suggestion: EventSuggestion,
     candidates: Candidate[],
@@ -231,11 +180,9 @@ export class EventExtractor {
         similarity: Math.round(score * 100) / 100,
       })),
     })) as Record<string, unknown> | undefined;
-
     if (parsed?.action !== "update" || typeof parsed.id !== "string") return undefined;
     const candidate = candidates.find(({ event }) => event.id === parsed.id);
     if (!candidate) return undefined;
-
     const date = typeof parsed.date === "string" && isIsoDate(parsed.date.trim())
       ? parsed.date.trim()
       : suggestion.date;
@@ -255,13 +202,6 @@ export class EventExtractor {
           : suggestion.description,
     };
   }
-
-  /**
-   * Tag decision: pick existing tags with confidence, or ask for a new one
-   * when "other" wins (or nothing does). New tags extend the option list.
-   * The local decision model (Laya) classifies first when it is available;
-   * "other" or low confidence falls back to the LLM feedback loop.
-   */
   private async categorize(
     suggestion: EventSuggestion,
     options: string[],
@@ -276,7 +216,6 @@ export class EventExtractor {
       newTags.push(generated);
       return [generated];
     }
-
     const parsed = (await this.complete(
       CATEGORIZE_PROMPT,
       {
@@ -290,7 +229,6 @@ export class EventExtractor {
       },
       this.deps.tagModel,
     )) as { tags?: unknown } | undefined;
-
     const chosen: string[] = [];
     let wantsOther = false;
     if (Array.isArray(parsed?.tags)) {
@@ -308,22 +246,13 @@ export class EventExtractor {
         if (match && !chosen.includes(match)) chosen.push(match);
       }
     }
-
     if (!wantsOther && chosen.length > 0) return chosen;
-
     const generated = await this.generateTag(suggestion, options);
     if (!generated) return chosen;
     options.push(generated);
     newTags.push(generated);
     return [...chosen, generated];
   }
-
-  /**
-   * Local/hosted decision model pass. Returns the chosen tags, `[]` when the
-   * model says "other"/is unsure (the caller then asks the LLM for a new
-   * tag), or undefined when no decision model is available (pure LLM path).
-   * The selected hosted connection wins; otherwise the local Laya model runs.
-   */
   private async categorizeWithDecisionModel(
     suggestion: EventSuggestion,
     options: string[],
@@ -361,8 +290,6 @@ export class EventExtractor {
       return undefined;
     }
   }
-
-  /** "Other" fallback: invent one reusable tag, checked against the options. */
   private async generateTag(
     suggestion: EventSuggestion,
     options: string[],
@@ -375,13 +302,11 @@ export class EventExtractor {
       },
       this.deps.tagModel,
     )) as { tag?: unknown } | undefined;
-
     const tag = normalizeTag(typeof parsed?.tag === "string" ? parsed.tag : "");
     if (!tag) return undefined;
     if (options.some((option) => option.toLowerCase() === tag.toLowerCase())) return undefined;
     return tag;
   }
-
   private async complete(
     system: string,
     user: unknown,
@@ -405,13 +330,6 @@ export class EventExtractor {
     return extractJson(completion.text);
   }
 }
-
-/**
- * Potential duplicates for a suggestion, best match first. Headlines about the
- * same happening get worded differently ("Google challenges EU DMA orders in
- * court" / "Google asks EU court to suspend DMA search-data order"), so the
- * score is the better of edit distance and shared content words.
- */
 export function findCandidates(
   suggestion: EventSuggestion,
   known: TimelineEvent[],
@@ -420,30 +338,15 @@ export function findCandidates(
   for (const event of known) {
     const score = titleScore(suggestion.title, event.title);
     const days = daysApart(event.date, suggestion.date);
-    if (
-      score >= DUPLICATE_THRESHOLD ||
-      (days === 0 && score >= SAME_DAY_THRESHOLD) ||
-      (days <= NEAR_DAY_WINDOW_DAYS && score >= NEAR_DAY_THRESHOLD)
-    ) {
-      candidates.push({ event, score });
-    }
+    if (isDuplicate(score, days)) candidates.push({ event, score });
   }
   return candidates.sort((a, b) => b.score - a.score).slice(0, 3);
 }
-
 export interface DuplicatePair {
-  /** Older event kept (its id survives in timelines and shares). */
   keep: TimelineEvent;
-  /** Later event merged into `keep` and removed. */
   drop: TimelineEvent;
   score: number;
 }
-
-/**
- * Potential duplicate pairs among the stored events themselves, strongest
- * first. Each event appears in at most one pair so one pass cannot chain
- * merges; the caller reviews them with the LLM.
- */
 export function findDuplicatePairs(events: TimelineEvent[]): DuplicatePair[] {
   const pairs: DuplicatePair[] = [];
   for (let i = 0; i < events.length; i += 1) {
@@ -451,19 +354,11 @@ export function findDuplicatePairs(events: TimelineEvent[]): DuplicatePair[] {
       const a = events[i]!;
       const b = events[j]!;
       const score = titleScore(a.title, b.title);
-      const days = daysApart(a.date, b.date);
-      if (
-        score < DUPLICATE_THRESHOLD &&
-        !(days === 0 && score >= SAME_DAY_THRESHOLD) &&
-        !(days <= NEAR_DAY_WINDOW_DAYS && score >= NEAR_DAY_THRESHOLD)
-      ) {
-        continue;
-      }
+      if (!isDuplicate(score, daysApart(a.date, b.date))) continue;
       const [keep, drop] = compareEvents(a, b) <= 0 ? [a, b] : [b, a];
       pairs.push({ keep, drop, score });
     }
   }
-
   pairs.sort((a, b) => b.score - a.score);
   const used = new Set<string>();
   const picked: DuplicatePair[] = [];
@@ -475,31 +370,27 @@ export function findDuplicatePairs(events: TimelineEvent[]): DuplicatePair[] {
   }
   return picked;
 }
-
 function titleScore(a: string, b: string): number {
   return Math.max(textSimilarity(a, b), tokenSimilarity(a, b));
 }
-
-/** Chronological tie-break: earlier date wins, then earlier creation. */
+function isDuplicate(score: number, days: number): boolean {
+  return (
+    score >= DUPLICATE_THRESHOLD ||
+    (days === 0 && score >= SAME_DAY_THRESHOLD) ||
+    (days <= NEAR_DAY_WINDOW_DAYS && score >= NEAR_DAY_THRESHOLD)
+  );
+}
 function compareEvents(a: TimelineEvent, b: TimelineEvent): number {
   if (a.date !== b.date) return a.date < b.date ? -1 : 1;
   if (a.createdAt !== b.createdAt) return a.createdAt - b.createdAt;
   return a.id.localeCompare(b.id);
 }
-
 function daysApart(a: string, b: string): number {
   const left = Date.parse(a);
   const right = Date.parse(b);
   if (Number.isNaN(left) || Number.isNaN(right)) return Number.POSITIVE_INFINITY;
   return Math.abs(left - right) / 86_400_000;
 }
-
-/**
- * Deterministic guard for the "4-5 word headline" rule: strips dates,
- * markdown, quotes and trailing parentheticals, prefers the clause before a
- * colon/dash, drops trailing function words and caps the title length. The
- * model is still prompted to compress; this only trims obvious excess.
- */
 export function shortenTitle(title: string): string {
   let text = title
     .replace(/[`*_]+/g, "")
@@ -511,7 +402,6 @@ export function shortenTitle(title: string): string {
   const clause = text.split(/\s*[:;—–]\s*/)[0]?.trim() ?? "";
   if (clause !== text && wordCount(clause) >= MIN_TITLE_CLAUSE) text = clause;
   text = text.replace(/[.,;:!?]+$/, "").trim();
-
   const words = text.split(/\s+/).filter(Boolean);
   while (words.length > MAX_TITLE_WORDS && TRAILING_STOPWORDS.has(words.at(-1)!.toLowerCase())) {
     words.pop();
@@ -522,7 +412,6 @@ export function shortenTitle(title: string): string {
   }
   return words.join(" ");
 }
-
 export function mergeTags(existing: string[] | undefined, fresh: string[]): string[] {
   const merged = [...(existing ?? [])];
   for (const tag of fresh) {
@@ -530,20 +419,12 @@ export function mergeTags(existing: string[] | undefined, fresh: string[]): stri
   }
   return merged;
 }
-
 function isIsoDate(value: string): boolean {
   return /^\d{4}-\d{2}-\d{2}$/.test(value);
 }
-
 function stringList(value: unknown): string[] {
-  return Array.isArray(value)
-    ? value
-        .filter((entry): entry is string => typeof entry === "string")
-        .map((entry) => entry.trim())
-        .filter(Boolean)
-    : [];
+  return stringArray(value, true);
 }
-
 function normalizeTag(value: string): string | undefined {
   const tag = value
     .toLowerCase()
@@ -553,7 +434,6 @@ function normalizeTag(value: string): string | undefined {
     .replace(/-+$/g, "");
   return tag.length >= 2 ? tag : undefined;
 }
-
 const SUGGEST_PROMPT = `You extract dated events from a briefing and its sources.
 
 An event is anything learned from the material that is attributable to a specific calendar date: a release, a deal, a ruling, an earnings report, a statement, a market move. Skip facts that carry no date.
@@ -569,7 +449,6 @@ Rules:
 
 Finish with a single JSON object and nothing else:
 {"events": [{"date": "YYYY-MM-DD", "title": "<4-5 word headline>", "description": "<1-2 sentences>", "entities": ["<entity>"]}]}`;
-
 const REVIEW_PROMPT = `You review a newly suggested event against existing stored events that may describe the same real-world happening.
 
 Decide:
@@ -582,14 +461,12 @@ Always merge the title down to 4-5 words (never more than 6), the sharpest share
 
 Finish with a single JSON object and nothing else:
 {"action": "update"|"add", "id": "<candidate id when updating>", "date": "YYYY-MM-DD", "title": "…", "description": "…", "entities": ["<entity>"]}`;
-
 const CATEGORIZE_PROMPT = `You are a strict categorizer for timeline events. You receive one event and the list of existing category tags (plus "other").
 
 Select every existing tag that clearly applies to the event, with a confidence between 0 and 1. Only tags reaching 0.5 are kept, so score obvious fits high and omit tags that are merely plausible. Prefer existing tags; never invent a tag yourself. If no existing tag fits, select "other".
 
 Finish with a single JSON object and nothing else:
 {"tags": [{"tag": "<existing tag or other>", "confidence": 0.0}]}`;
-
 const GENERATE_TAG_PROMPT = `The existing category tags do not cover this event. Invent ONE short, reusable category tag that will group this event with others like it.
 
 Rules:

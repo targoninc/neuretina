@@ -7,19 +7,15 @@ import type {
   DeliveryTextInput,
   DeliveryVoiceInput,
 } from "../../capabilities/delivery/DeliveryChannel.ts";
-
 export interface EmailChannelConfig {
   host?: string;
   port?: number;
-  /** Implicit TLS (465); false uses STARTTLS/plain (587). Defaults to true. */
   secure?: boolean;
   username?: string;
   password?: string;
   from?: string;
   to?: string;
 }
-
-/** Extracts (and type-checks) the SMTP fields of a stored channel config. */
 export function emailChannelConfig(
   config: Record<string, unknown> | undefined,
 ): EmailChannelConfig {
@@ -34,8 +30,6 @@ export function emailChannelConfig(
     to: stringField(record, "to"),
   };
 }
-
-/** Subject line derived from the message: its first heading/line, capped. */
 function subjectFrom(text: string, fallback: string): string {
   const line = text
     .split("\n")
@@ -44,15 +38,11 @@ function subjectFrom(text: string, fallback: string): string {
   if (!line) return fallback;
   return line.length <= 100 ? line : `${line.slice(0, 99)}…`;
 }
-
-/** SMTP delivery via nodemailer; voice messages go out as audio attachments. */
 export class EmailDeliveryChannel implements DeliveryChannelSender {
   readonly name = "email";
-
   private readonly transporter: Transporter;
   private readonly from: string;
   private readonly to: string;
-
   constructor(config: EmailChannelConfig) {
     if (!config.host) {
       throw new ConfigurationError("Email channel is missing its SMTP host");
@@ -60,7 +50,6 @@ export class EmailDeliveryChannel implements DeliveryChannelSender {
     if (!config.from || !config.to) {
       throw new ConfigurationError("Email channel needs both a from and a to address");
     }
-
     this.from = config.from;
     this.to = config.to;
     // Port 587 means STARTTLS for essentially every provider; implicit TLS
@@ -73,13 +62,11 @@ export class EmailDeliveryChannel implements DeliveryChannelSender {
       ...(config.username ? { auth: { user: config.username, pass: config.password ?? "" } } : {}),
     });
   }
-
   async verify(): Promise<string> {
     await this.transporter.verify();
     const host = (this.transporter.options as { host?: string }).host;
     return `SMTP ${host} reachable`;
   }
-
   async sendText(input: DeliveryTextInput): Promise<DeliverySentMessage> {
     const info = await this.transporter.sendMail({
       from: this.from,
@@ -90,7 +77,6 @@ export class EmailDeliveryChannel implements DeliveryChannelSender {
     });
     return { eventId: info.messageId };
   }
-
   async sendVoice(input: DeliveryVoiceInput): Promise<DeliverySentMessage> {
     const info = await this.transporter.sendMail({
       from: this.from,
@@ -108,5 +94,3 @@ export class EmailDeliveryChannel implements DeliveryChannelSender {
     return { eventId: info.messageId };
   }
 }
-
-

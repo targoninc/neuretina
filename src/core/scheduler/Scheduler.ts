@@ -3,12 +3,10 @@ import type { EventBus } from "../events/EventBus.ts";
 import type { WorkflowRunner } from "../workflow/WorkflowRunner.ts";
 import type { JobStore, ScheduledJob } from "../../domain/jobs/JobRepository.ts";
 import { ValidationError, errorMessage } from "../errors.ts";
-
 interface CronHandle {
   cron: string;
   stop(): CronHandle;
 }
-
 export interface SchedulerDeps {
   jobs: JobStore;
   runner: WorkflowRunner;
@@ -16,16 +14,12 @@ export interface SchedulerDeps {
   logger: Logger;
   defaultTimezone?: string;
 }
-
 export class Scheduler {
   private readonly handles = new Map<string, CronHandle>();
-
   constructor(private readonly deps: SchedulerDeps) {}
-
   get registeredCount(): number {
     return this.handles.size;
   }
-
   static validateCron(expression: string, timezone?: string): void {
     try {
       const next = Bun.cron.parse(expression, Date.now(), timezone ? { tz: timezone } : undefined);
@@ -36,24 +30,18 @@ export class Scheduler {
       throw new ValidationError(`Invalid cron expression "${expression}": ${errorMessage(error)}`);
     }
   }
-
   reload(): void {
     for (const handle of this.handles.values()) handle.stop();
     this.handles.clear();
-
     for (const job of this.deps.jobs.listEnabled()) {
       this.register(job);
     }
-
     this.deps.logger.info("scheduler reloaded", { jobs: this.handles.size });
   }
-
   register(job: ScheduledJob): void {
     this.unregister(job.id);
     if (!job.enabled) return;
-
     Scheduler.validateCron(job.cron, job.timezone);
-
     const handle = Bun.cron(
       job.cron,
       async () => {
@@ -61,11 +49,9 @@ export class Scheduler {
       },
       job.timezone ? { tz: job.timezone } : undefined,
     );
-
     this.handles.set(job.id, handle);
     this.deps.logger.debug("job registered", { id: job.id, name: job.name, cron: job.cron });
   }
-
   unregister(jobId: string): void {
     const handle = this.handles.get(jobId);
     if (handle) {
@@ -73,16 +59,13 @@ export class Scheduler {
       this.handles.delete(jobId);
     }
   }
-
   async runNow(job: ScheduledJob, correlationId?: string): Promise<void> {
     await this.execute(job, "manual", correlationId);
   }
-
   stop(): void {
     for (const handle of this.handles.values()) handle.stop();
     this.handles.clear();
   }
-
   private async execute(
     job: ScheduledJob,
     trigger: "schedule" | "manual",
@@ -91,15 +74,12 @@ export class Scheduler {
     const { bus, runner, jobs, logger } = this.deps;
     const runId = correlationId ?? crypto.randomUUID();
     const started = Date.now();
-
     bus.publish(
       "job.started",
       { id: job.id, name: job.name, workflow: job.workflow, trigger },
       { source: "scheduler", correlationId: runId },
     );
-
     logger.info("job started", { id: job.id, name: job.name, trigger });
-
     try {
       await runner.start({
         workflow: job.workflow,

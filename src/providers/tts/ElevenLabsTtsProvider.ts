@@ -5,41 +5,31 @@ import type {
   SpeechRequest,
   TextToSpeechProvider,
 } from "../../capabilities/tts/TtsProvider.ts";
-
 export interface ElevenLabsTtsOptions {
   apiKey?: string;
   baseUrl: string;
   modelId: string;
   voiceId: string;
   outputFormat: string;
-  /**
-   * Speaking rate (0.7–1.2). Models in the Eleven v4 family ignore this;
-   * e.g. eleven_turbo_v2_5 honors it.
-   */
   speed?: number;
   maxCharsPerRequest?: number;
 }
-
 export class ElevenLabsTtsProvider implements TextToSpeechProvider {
   readonly name = "elevenlabs";
   readonly defaultVoiceId: string;
-
   constructor(private readonly options: ElevenLabsTtsOptions) {
     this.defaultVoiceId = options.voiceId;
   }
-
   async synthesize(request: SpeechRequest): Promise<SpeechAudio> {
     if (!this.options.apiKey) {
       throw new ConfigurationError(
         "ElevenLabs is not configured. Set KEY_ELEVENLABS to a valid API key.",
       );
     }
-
     const voiceId = request.voiceId ?? this.options.voiceId;
     const modelId = request.modelId ?? this.options.modelId;
     const outputFormat = request.outputFormat ?? this.options.outputFormat;
     const chunks = splitText(request.text, this.options.maxCharsPerRequest ?? 2600);
-
     const parts: Uint8Array[] = [];
     for (const [index, chunk] of chunks.entries()) {
       parts.push(
@@ -52,10 +42,8 @@ export class ElevenLabsTtsProvider implements TextToSpeechProvider {
         }),
       );
     }
-
     const data = concatBytes(parts);
     const format = describeFormat(outputFormat);
-
     return {
       data,
       mimeType: format.mimeType,
@@ -63,7 +51,6 @@ export class ElevenLabsTtsProvider implements TextToSpeechProvider {
       durationMs: format.bytesPerSecond ? Math.round((data.byteLength / format.bytesPerSecond) * 1000) : undefined,
     };
   }
-
   private async synthesizeChunk(input: {
     voiceId: string;
     modelId: string;
@@ -72,7 +59,6 @@ export class ElevenLabsTtsProvider implements TextToSpeechProvider {
     previousText?: string;
   }): Promise<Uint8Array> {
     const url = `${this.options.baseUrl}/v1/text-to-speech/${encodeURIComponent(input.voiceId)}?output_format=${encodeURIComponent(input.outputFormat)}`;
-
     // Transient 401s and rate limits are retried with backoff.
     const response = await requestRaw(
       this.name,
@@ -95,7 +81,6 @@ export class ElevenLabsTtsProvider implements TextToSpeechProvider {
       },
       { retries: 2 },
     );
-
     const buffer = await response.arrayBuffer();
     if (buffer.byteLength === 0) {
       throw new ProviderError(this.name, "ElevenLabs returned an empty audio response");
@@ -103,15 +88,12 @@ export class ElevenLabsTtsProvider implements TextToSpeechProvider {
     return new Uint8Array(buffer);
   }
 }
-
 export function splitText(text: string, maxChars: number): string[] {
   const normalized = text.trim();
   if (normalized.length <= maxChars) return [normalized];
-
   const sentences = normalized.split(/(?<=[.!?])\s+/);
   const chunks: string[] = [];
   let current = "";
-
   for (const sentence of sentences) {
     if (sentence.length > maxChars) {
       if (current) {
@@ -128,11 +110,9 @@ export function splitText(text: string, maxChars: number): string[] {
       current = current ? `${current} ${sentence}` : sentence;
     }
   }
-
   if (current.trim()) chunks.push(current.trim());
   return chunks;
 }
-
 function hardSplit(text: string, maxChars: number): string[] {
   const pieces: string[] = [];
   let remaining = text;
@@ -146,7 +126,6 @@ function hardSplit(text: string, maxChars: number): string[] {
   if (remaining.trim()) pieces.push(remaining.trim());
   return pieces;
 }
-
 function concatBytes(parts: Uint8Array[]): Uint8Array {
   const total = parts.reduce((sum, part) => sum + part.byteLength, 0);
   const output = new Uint8Array(total);
@@ -157,17 +136,14 @@ function concatBytes(parts: Uint8Array[]): Uint8Array {
   }
   return output;
 }
-
 interface FormatInfo {
   mimeType: string;
   extension: string;
   bytesPerSecond?: number;
 }
-
 export function describeFormat(outputFormat: string): FormatInfo {
   const [codec, , bitrate] = outputFormat.split("_");
   const bitrateBps = bitrate ? Number(bitrate) * 1000 : undefined;
-
   switch (codec) {
     case "mp3":
       return { mimeType: "audio/mpeg", extension: "mp3", bytesPerSecond: (bitrateBps ?? 128000) / 8 };

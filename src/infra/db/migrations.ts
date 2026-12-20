@@ -1,28 +1,17 @@
 import type { Database as BunDatabaseType } from "bun:sqlite";
 import { type ArtifactFileStore, MemoryArtifactFileStore } from "../files.ts";
-
 export interface Migration {
   id: number;
   name: string;
   sql: string;
-  /** Steps SQL cannot express (e.g. writing artifact payloads to files). */
   run?: (db: BunDatabaseType, files: ArtifactFileStore) => void;
 }
-
 export const migrations: Migration[] = [
   {
     id: 1,
     name: "events",
     sql: `
-      CREATE TABLE IF NOT EXISTS events (
-        seq            INTEGER PRIMARY KEY AUTOINCREMENT,
-        id             TEXT NOT NULL UNIQUE,
-        topic          TEXT NOT NULL,
-        ts             INTEGER NOT NULL,
-        source         TEXT NOT NULL,
-        correlation_id TEXT,
-        payload        TEXT NOT NULL
-      );
+      CREATE TABLE IF NOT EXISTS events ( seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, topic TEXT NOT NULL, ts INTEGER NOT NULL, source TEXT NOT NULL, correlation_id TEXT, payload TEXT NOT NULL );
       CREATE INDEX IF NOT EXISTS idx_events_topic ON events (topic);
       CREATE INDEX IF NOT EXISTS idx_events_ts ON events (ts);
     `,
@@ -31,30 +20,15 @@ export const migrations: Migration[] = [
     id: 2,
     name: "contexts",
     sql: `
-      CREATE TABLE IF NOT EXISTS contexts (
-        id          TEXT PRIMARY KEY,
-        name        TEXT NOT NULL,
-        description TEXT,
-        settings    TEXT NOT NULL DEFAULT '{}',
-        created_at  INTEGER NOT NULL,
-        updated_at  INTEGER NOT NULL
-      );
-      INSERT OR IGNORE INTO contexts (id, name, description, settings, created_at, updated_at)
-      VALUES ('default', 'Default', NULL, '{}', 0, 0);
+      CREATE TABLE IF NOT EXISTS contexts ( id TEXT PRIMARY KEY, name TEXT NOT NULL, description TEXT, settings TEXT NOT NULL DEFAULT '{}', created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL );
+      INSERT OR IGNORE INTO contexts (id, name, description, settings, created_at, updated_at) VALUES ('default', 'Default', NULL, '{}', 0, 0);
     `,
   },
   {
     id: 3,
     name: "topics",
     sql: `
-      CREATE TABLE IF NOT EXISTS topics (
-        id          TEXT PRIMARY KEY,
-        name        TEXT NOT NULL UNIQUE,
-        description TEXT,
-        muted       INTEGER NOT NULL DEFAULT 0,
-        context_id  TEXT NOT NULL DEFAULT 'default',
-        created_at  INTEGER NOT NULL
-      );
+      CREATE TABLE IF NOT EXISTS topics ( id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE, description TEXT, muted INTEGER NOT NULL DEFAULT 0, context_id TEXT NOT NULL DEFAULT 'default', created_at INTEGER NOT NULL );
       CREATE INDEX IF NOT EXISTS idx_topics_context ON topics (context_id);
     `,
   },
@@ -62,20 +36,7 @@ export const migrations: Migration[] = [
     id: 4,
     name: "scheduled_jobs",
     sql: `
-      CREATE TABLE IF NOT EXISTS scheduled_jobs (
-        id           TEXT PRIMARY KEY,
-        name         TEXT NOT NULL,
-        cron         TEXT NOT NULL,
-        timezone     TEXT,
-        workflow     TEXT NOT NULL,
-        context_id   TEXT NOT NULL DEFAULT 'default',
-        input        TEXT NOT NULL DEFAULT '{}',
-        enabled      INTEGER NOT NULL DEFAULT 1,
-        created_at   INTEGER NOT NULL,
-        updated_at   INTEGER NOT NULL,
-        last_run_at  INTEGER,
-        last_status  TEXT
-      );
+      CREATE TABLE IF NOT EXISTS scheduled_jobs ( id TEXT PRIMARY KEY, name TEXT NOT NULL, cron TEXT NOT NULL, timezone TEXT, workflow TEXT NOT NULL, context_id TEXT NOT NULL DEFAULT 'default', input TEXT NOT NULL DEFAULT '{}', enabled INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, last_run_at INTEGER, last_status TEXT );
       CREATE INDEX IF NOT EXISTS idx_jobs_context ON scheduled_jobs (context_id);
     `,
   },
@@ -83,31 +44,14 @@ export const migrations: Migration[] = [
     id: 5,
     name: "kv",
     sql: `
-      CREATE TABLE IF NOT EXISTS kv (
-        key        TEXT PRIMARY KEY,
-        value      TEXT NOT NULL,
-        updated_at INTEGER NOT NULL
-      );
+      CREATE TABLE IF NOT EXISTS kv ( key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at INTEGER NOT NULL );
     `,
   },
   {
     id: 6,
     name: "artifacts",
     sql: `
-      CREATE TABLE IF NOT EXISTS artifacts (
-        id             TEXT PRIMARY KEY,
-        kind           TEXT NOT NULL,
-        name           TEXT,
-        content_type   TEXT NOT NULL,
-        content        TEXT,
-        data           BLOB,
-        metadata       TEXT NOT NULL DEFAULT '{}',
-        parent_id      TEXT,
-        workflow       TEXT,
-        correlation_id TEXT,
-        context_id     TEXT NOT NULL DEFAULT 'default',
-        created_at     INTEGER NOT NULL
-      );
+      CREATE TABLE IF NOT EXISTS artifacts ( id TEXT PRIMARY KEY, kind TEXT NOT NULL, name TEXT, content_type TEXT NOT NULL, content TEXT, data BLOB, metadata TEXT NOT NULL DEFAULT '{}', parent_id TEXT, workflow TEXT, correlation_id TEXT, context_id TEXT NOT NULL DEFAULT 'default', created_at INTEGER NOT NULL );
       CREATE INDEX IF NOT EXISTS idx_artifacts_kind_created ON artifacts (kind, created_at DESC);
       CREATE INDEX IF NOT EXISTS idx_artifacts_parent ON artifacts (parent_id);
       CREATE INDEX IF NOT EXISTS idx_artifacts_correlation ON artifacts (correlation_id);
@@ -118,19 +62,7 @@ export const migrations: Migration[] = [
     id: 7,
     name: "workflow_runs",
     sql: `
-      CREATE TABLE IF NOT EXISTS workflow_runs (
-        id             TEXT PRIMARY KEY,
-        workflow       TEXT NOT NULL,
-        context_id     TEXT NOT NULL,
-        trigger        TEXT NOT NULL,
-        trigger_detail TEXT NOT NULL DEFAULT '{}',
-        status         TEXT NOT NULL,
-        input          TEXT NOT NULL DEFAULT '{}',
-        output         TEXT,
-        error          TEXT,
-        started_at     INTEGER NOT NULL,
-        finished_at    INTEGER
-      );
+      CREATE TABLE IF NOT EXISTS workflow_runs ( id TEXT PRIMARY KEY, workflow TEXT NOT NULL, context_id TEXT NOT NULL, trigger TEXT NOT NULL, trigger_detail TEXT NOT NULL DEFAULT '{}', status TEXT NOT NULL, input TEXT NOT NULL DEFAULT '{}', output TEXT, error TEXT, started_at INTEGER NOT NULL, finished_at INTEGER );
       CREATE INDEX IF NOT EXISTS idx_runs_context_started ON workflow_runs (context_id, started_at DESC);
       CREATE INDEX IF NOT EXISTS idx_runs_workflow ON workflow_runs (workflow);
     `,
@@ -146,18 +78,7 @@ export const migrations: Migration[] = [
     id: 9,
     name: "status_entries",
     sql: `
-      CREATE TABLE IF NOT EXISTS status_entries (
-        id             TEXT PRIMARY KEY,
-        activity_id    TEXT NOT NULL,
-        correlation_id TEXT,
-        parent_id      TEXT,
-        text           TEXT NOT NULL,
-        detail         TEXT,
-        state          TEXT NOT NULL,
-        cost_usd       REAL,
-        started_at     INTEGER NOT NULL,
-        updated_at     INTEGER NOT NULL
-      );
+      CREATE TABLE IF NOT EXISTS status_entries ( id TEXT PRIMARY KEY, activity_id TEXT NOT NULL, correlation_id TEXT, parent_id TEXT, text TEXT NOT NULL, detail TEXT, state TEXT NOT NULL, cost_usd REAL, started_at INTEGER NOT NULL, updated_at INTEGER NOT NULL );
       CREATE INDEX IF NOT EXISTS idx_status_correlation ON status_entries (correlation_id);
       CREATE INDEX IF NOT EXISTS idx_status_updated ON status_entries (updated_at DESC);
     `,
@@ -173,32 +94,9 @@ export const migrations: Migration[] = [
     id: 11,
     name: "delivery_channels",
     sql: `
-      CREATE TABLE IF NOT EXISTS delivery_channels (
-        id         TEXT PRIMARY KEY,
-        type       TEXT NOT NULL,
-        name       TEXT NOT NULL,
-        config     TEXT NOT NULL DEFAULT '{}',
-        enabled    INTEGER NOT NULL DEFAULT 1,
-        created_at INTEGER NOT NULL,
-        updated_at INTEGER NOT NULL
-      );
-      CREATE TABLE IF NOT EXISTS workflow_delivery_channels (
-        workflow   TEXT NOT NULL,
-        channel_id TEXT NOT NULL REFERENCES delivery_channels(id) ON DELETE CASCADE,
-        PRIMARY KEY (workflow, channel_id)
-      );
-      CREATE TABLE IF NOT EXISTS deliveries (
-        id         TEXT PRIMARY KEY,
-        brief_id   TEXT NOT NULL,
-        run_id     TEXT,
-        channel_id TEXT NOT NULL,
-        kind       TEXT NOT NULL,
-        status     TEXT NOT NULL,
-        event_id   TEXT,
-        error      TEXT,
-        created_at INTEGER NOT NULL,
-        updated_at INTEGER NOT NULL
-      );
+      CREATE TABLE IF NOT EXISTS delivery_channels ( id TEXT PRIMARY KEY, type TEXT NOT NULL, name TEXT NOT NULL, config TEXT NOT NULL DEFAULT '{}', enabled INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL );
+      CREATE TABLE IF NOT EXISTS workflow_delivery_channels ( workflow TEXT NOT NULL, channel_id TEXT NOT NULL REFERENCES delivery_channels(id) ON DELETE CASCADE, PRIMARY KEY (workflow, channel_id) );
+      CREATE TABLE IF NOT EXISTS deliveries ( id TEXT PRIMARY KEY, brief_id TEXT NOT NULL, run_id TEXT, channel_id TEXT NOT NULL, kind TEXT NOT NULL, status TEXT NOT NULL, event_id TEXT, error TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL );
       CREATE INDEX IF NOT EXISTS idx_deliveries_brief ON deliveries (brief_id);
       CREATE INDEX IF NOT EXISTS idx_deliveries_run ON deliveries (run_id);
       CREATE INDEX IF NOT EXISTS idx_deliveries_channel ON deliveries (channel_id);
@@ -208,13 +106,7 @@ export const migrations: Migration[] = [
     id: 12,
     name: "user_workflows",
     sql: `
-      CREATE TABLE IF NOT EXISTS user_workflows (
-        id         TEXT PRIMARY KEY,
-        name       TEXT NOT NULL,
-        topics     TEXT NOT NULL DEFAULT '[]',
-        created_at INTEGER NOT NULL,
-        updated_at INTEGER NOT NULL
-      );
+      CREATE TABLE IF NOT EXISTS user_workflows ( id TEXT PRIMARY KEY, name TEXT NOT NULL, topics TEXT NOT NULL DEFAULT '[]', created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL );
     `,
   },
   {
@@ -224,19 +116,7 @@ export const migrations: Migration[] = [
     id: 13,
     name: "repair_brief_workflow_attribution",
     sql: `
-      UPDATE artifacts
-      SET workflow = (
-        SELECT workflow_runs.workflow
-        FROM workflow_runs
-        WHERE workflow_runs.id = artifacts.correlation_id
-      )
-      WHERE kind IN ('brief', 'audio')
-        AND correlation_id IS NOT NULL
-        AND EXISTS (
-          SELECT 1 FROM workflow_runs
-          WHERE workflow_runs.id = artifacts.correlation_id
-            AND workflow_runs.workflow IS NOT artifacts.workflow
-        );
+      UPDATE artifacts SET workflow = ( SELECT workflow_runs.workflow FROM workflow_runs WHERE workflow_runs.id = artifacts.correlation_id ) WHERE kind IN ('brief', 'audio') AND correlation_id IS NOT NULL AND EXISTS ( SELECT 1 FROM workflow_runs WHERE workflow_runs.id = artifacts.correlation_id AND workflow_runs.workflow IS NOT artifacts.workflow );
     `,
   },
   {
@@ -247,15 +127,8 @@ export const migrations: Migration[] = [
     id: 14,
     name: "delivery_step_targets",
     sql: `
-      CREATE TABLE workflow_delivery_targets (
-        workflow   TEXT NOT NULL,
-        step       TEXT NOT NULL DEFAULT '',
-        output     TEXT NOT NULL DEFAULT '',
-        channel_id TEXT NOT NULL REFERENCES delivery_channels(id) ON DELETE CASCADE,
-        PRIMARY KEY (workflow, step, output, channel_id)
-      );
-      INSERT OR IGNORE INTO workflow_delivery_targets (workflow, step, output, channel_id)
-        SELECT workflow, '', '', channel_id FROM workflow_delivery_channels;
+      CREATE TABLE workflow_delivery_targets ( workflow TEXT NOT NULL, step TEXT NOT NULL DEFAULT '', output TEXT NOT NULL DEFAULT '', channel_id TEXT NOT NULL REFERENCES delivery_channels(id) ON DELETE CASCADE, PRIMARY KEY (workflow, step, output, channel_id) );
+      INSERT OR IGNORE INTO workflow_delivery_targets (workflow, step, output, channel_id) SELECT workflow, '', '', channel_id FROM workflow_delivery_channels;
       DROP TABLE workflow_delivery_channels;
       ALTER TABLE workflow_delivery_targets RENAME TO workflow_delivery_channels;
     `,
@@ -267,12 +140,7 @@ export const migrations: Migration[] = [
     name: "user_workflow_inputs",
     sql: `
       ALTER TABLE user_workflows ADD COLUMN inputs TEXT NOT NULL DEFAULT '{}';
-      UPDATE user_workflows
-      SET inputs = CASE
-        WHEN topics IS NOT NULL AND json_valid(topics) AND json_type(topics) = 'array'
-          THEN json_object('topics', json(topics))
-        ELSE '{}'
-      END;
+      UPDATE user_workflows SET inputs = CASE WHEN topics IS NOT NULL AND json_valid(topics) AND json_type(topics) = 'array' THEN json_object('topics', json(topics)) ELSE '{}' END;
       ALTER TABLE user_workflows DROP COLUMN topics;
     `,
   },
@@ -283,18 +151,7 @@ export const migrations: Migration[] = [
     id: 16,
     name: "timeline_events",
     sql: `
-      CREATE TABLE IF NOT EXISTS timeline_events (
-        id              TEXT PRIMARY KEY,
-        date            TEXT NOT NULL,
-        time            TEXT,
-        entities        TEXT NOT NULL DEFAULT '[]',
-        tags            TEXT NOT NULL DEFAULT '[]',
-        title           TEXT NOT NULL,
-        description     TEXT NOT NULL DEFAULT '',
-        source_brief_id TEXT,
-        created_at      INTEGER NOT NULL,
-        updated_at      INTEGER NOT NULL
-      );
+      CREATE TABLE IF NOT EXISTS timeline_events ( id TEXT PRIMARY KEY, date TEXT NOT NULL, time TEXT, entities TEXT NOT NULL DEFAULT '[]', tags TEXT NOT NULL DEFAULT '[]', title TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', source_brief_id TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL );
       CREATE INDEX IF NOT EXISTS idx_timeline_events_date ON timeline_events (date);
     `,
   },
@@ -304,11 +161,7 @@ export const migrations: Migration[] = [
     id: 17,
     name: "users",
     sql: `
-      CREATE TABLE IF NOT EXISTS users (
-        id           TEXT PRIMARY KEY,
-        display_name TEXT,
-        created_at   INTEGER NOT NULL
-      );
+      CREATE TABLE IF NOT EXISTS users ( id TEXT PRIMARY KEY, display_name TEXT, created_at INTEGER NOT NULL );
     `,
   },
   {
@@ -330,11 +183,7 @@ export const migrations: Migration[] = [
     id: 19,
     name: "brief_shares",
     sql: `
-      CREATE TABLE IF NOT EXISTS brief_shares (
-        token      TEXT PRIMARY KEY,
-        brief_id   TEXT NOT NULL UNIQUE,
-        created_at INTEGER NOT NULL
-      );
+      CREATE TABLE IF NOT EXISTS brief_shares ( token TEXT PRIMARY KEY, brief_id TEXT NOT NULL UNIQUE, created_at INTEGER NOT NULL );
     `,
   },
   {
@@ -354,78 +203,16 @@ export const migrations: Migration[] = [
     id: 21,
     name: "reports",
     sql: `
-      INSERT INTO artifacts (
-        id, kind, name, content_type, content, metadata, parent_id,
-        workflow, correlation_id, context_id, created_at
-      )
-      SELECT
-        lower(hex(randomblob(16))),
-        'report-text',
-        name,
-        content_type,
-        content,
-        json_object(
-          'narration', COALESCE(json_extract(metadata, '$.narration'), ''),
-          'sources', COALESCE(json_extract(metadata, '$.sources'), json('[]'))
-        ),
-        id,
-        workflow,
-        correlation_id,
-        context_id,
-        created_at
-      FROM artifacts
-      WHERE kind = 'brief';
-
-      WITH children AS (
-        SELECT parent_id AS report_id, json_group_array(id) AS ids
-        FROM (
-          SELECT parent_id, id,
-                 CASE kind
-                   WHEN 'timeline' THEN 0
-                   WHEN 'audio' THEN 1
-                   WHEN 'report-text' THEN 2
-                   ELSE 3
-                 END AS ord
-          FROM artifacts
-          WHERE parent_id IS NOT NULL
-          ORDER BY ord, created_at
-        )
-        GROUP BY parent_id
-      )
-      UPDATE artifacts
-      SET kind = 'report',
-          content_type = 'application/json',
-          content = NULL,
-          metadata = json_object(
-            'topics', COALESCE(json_extract(metadata, '$.topics'), json('[]')),
-            'artifactIds', json(COALESCE(
-              (SELECT ids FROM children WHERE children.report_id = artifacts.id),
-              json('[]')
-            ))
-          )
-      WHERE kind = 'brief';
-
-      UPDATE artifacts
-      SET metadata = json_set(
-        json_remove(metadata, '$.briefId'),
-        '$.reportId',
-        json_extract(metadata, '$.briefId')
-      )
-      WHERE kind IN ('audio', 'timeline')
-        AND json_extract(metadata, '$.briefId') IS NOT NULL;
-
+      INSERT INTO artifacts ( id, kind, name, content_type, content, metadata, parent_id, workflow, correlation_id, context_id, created_at ) SELECT lower(hex(randomblob(16))), 'report-text', name, content_type, content, json_object( 'narration', COALESCE(json_extract(metadata, '$.narration'), ''), 'sources', COALESCE(json_extract(metadata, '$.sources'), json('[]')) ), id, workflow, correlation_id, context_id, created_at FROM artifacts WHERE kind = 'brief';
+      WITH children AS ( SELECT parent_id AS report_id, json_group_array(id) AS ids FROM ( SELECT parent_id, id, CASE kind WHEN 'timeline' THEN 0 WHEN 'audio' THEN 1 WHEN 'report-text' THEN 2 ELSE 3 END AS ord FROM artifacts WHERE parent_id IS NOT NULL ORDER BY ord, created_at ) GROUP BY parent_id ) UPDATE artifacts SET kind = 'report', content_type = 'application/json', content = NULL, metadata = json_object( 'topics', COALESCE(json_extract(metadata, '$.topics'), json('[]')), 'artifactIds', json(COALESCE( (SELECT ids FROM children WHERE children.report_id = artifacts.id), json('[]') )) ) WHERE kind = 'brief';
+      UPDATE artifacts SET metadata = json_set( json_remove(metadata, '$.briefId'), '$.reportId', json_extract(metadata, '$.briefId') ) WHERE kind IN ('audio', 'timeline') AND json_extract(metadata, '$.briefId') IS NOT NULL;
       ALTER TABLE brief_shares RENAME TO report_shares;
       ALTER TABLE report_shares RENAME COLUMN brief_id TO report_id;
-
       ALTER TABLE deliveries RENAME COLUMN brief_id TO report_id;
       DROP INDEX IF EXISTS idx_deliveries_brief;
       CREATE INDEX IF NOT EXISTS idx_deliveries_report ON deliveries (report_id);
-
       ALTER TABLE timeline_events RENAME COLUMN source_brief_id TO source_report_id;
-
-      UPDATE workflow_delivery_channels
-      SET step = 'report', output = 'report'
-      WHERE step = 'brief' AND output = 'brief';
+      UPDATE workflow_delivery_channels SET step = 'report', output = 'report' WHERE step = 'brief' AND output = 'brief';
       UPDATE user_workflows SET stop_after = 'report' WHERE stop_after = 'brief';
     `,
   },
@@ -436,29 +223,7 @@ export const migrations: Migration[] = [
     id: 22,
     name: "repair_report_artifact_ids",
     sql: `
-      WITH children AS (
-        SELECT parent_id AS report_id, json_group_array(id) AS ids
-        FROM (
-          SELECT parent_id, id,
-                 CASE kind
-                   WHEN 'timeline' THEN 0
-                   WHEN 'audio' THEN 1
-                   WHEN 'report-text' THEN 2
-                   ELSE 3
-                 END AS ord
-          FROM artifacts
-          WHERE parent_id IS NOT NULL
-          ORDER BY ord, created_at
-        )
-        GROUP BY parent_id
-      )
-      UPDATE artifacts
-      SET metadata = json_set(metadata, '$.artifactIds', json(COALESCE(
-        (SELECT ids FROM children WHERE children.report_id = artifacts.id),
-        json('[]')
-      )))
-      WHERE kind = 'report'
-        AND json_array_length(metadata, '$.artifactIds') = 0;
+      WITH children AS ( SELECT parent_id AS report_id, json_group_array(id) AS ids FROM ( SELECT parent_id, id, CASE kind WHEN 'timeline' THEN 0 WHEN 'audio' THEN 1 WHEN 'report-text' THEN 2 ELSE 3 END AS ord FROM artifacts WHERE parent_id IS NOT NULL ORDER BY ord, created_at ) GROUP BY parent_id ) UPDATE artifacts SET metadata = json_set(metadata, '$.artifactIds', json(COALESCE( (SELECT ids FROM children WHERE children.report_id = artifacts.id), json('[]') ))) WHERE kind = 'report' AND json_array_length(metadata, '$.artifactIds') = 0;
     `,
   },
   {
@@ -478,42 +243,8 @@ export const migrations: Migration[] = [
     id: 25,
     name: "restore_report_text_artifacts",
     sql: `
-      INSERT INTO artifacts (
-        id, kind, name, content_type, content, metadata, parent_id,
-        workflow, correlation_id, context_id, created_at
-      )
-      SELECT
-        lower(hex(randomblob(16))),
-        'report-text',
-        name,
-        content_type,
-        content,
-        json_object(
-          'narration', COALESCE(json_extract(metadata, '$.narration'), ''),
-          'sources', COALESCE(json_extract(metadata, '$.sources'), json('[]'))
-        ),
-        id,
-        workflow,
-        correlation_id,
-        context_id,
-        created_at
-      FROM artifacts
-      WHERE kind = 'report' AND content IS NOT NULL;
-
-      UPDATE artifacts
-      SET metadata = json_set(
-            json_remove(metadata, '$.narration', '$.sources'),
-            '$.artifactIds',
-            json_insert(
-              COALESCE(json_extract(metadata, '$.artifactIds'), json('[]')),
-              '$[#]',
-              (SELECT text.id FROM artifacts AS text
-               WHERE text.parent_id = artifacts.id AND text.kind = 'report-text')
-            )
-          ),
-          content = NULL,
-          content_type = 'application/json'
-      WHERE kind = 'report' AND content IS NOT NULL;
+      INSERT INTO artifacts ( id, kind, name, content_type, content, metadata, parent_id, workflow, correlation_id, context_id, created_at ) SELECT lower(hex(randomblob(16))), 'report-text', name, content_type, content, json_object( 'narration', COALESCE(json_extract(metadata, '$.narration'), ''), 'sources', COALESCE(json_extract(metadata, '$.sources'), json('[]')) ), id, workflow, correlation_id, context_id, created_at FROM artifacts WHERE kind = 'report' AND content IS NOT NULL;
+      UPDATE artifacts SET metadata = json_set( json_remove(metadata, '$.narration', '$.sources'), '$.artifactIds', json_insert( COALESCE(json_extract(metadata, '$.artifactIds'), json('[]')), '$[#]', (SELECT text.id FROM artifacts AS text WHERE text.parent_id = artifacts.id AND text.kind = 'report-text') ) ), content = NULL, content_type = 'application/json' WHERE kind = 'report' AND content IS NOT NULL;
     `,
   },
   {
@@ -527,56 +258,16 @@ export const migrations: Migration[] = [
     name: "modular_artifact_storage",
     sql: `
       ALTER TABLE artifacts ADD COLUMN byte_size INTEGER;
-
-      CREATE TABLE artifact_texts (
-        artifact_id TEXT PRIMARY KEY REFERENCES artifacts(id) ON DELETE CASCADE,
-        content     TEXT NOT NULL
-      );
-      INSERT INTO artifact_texts (artifact_id, content)
-        SELECT id, content FROM artifacts WHERE content IS NOT NULL;
-
-      CREATE TABLE artifact_links (
-        artifact_id TEXT NOT NULL REFERENCES artifacts(id) ON DELETE CASCADE,
-        position    INTEGER NOT NULL,
-        target_kind TEXT NOT NULL,
-        target_id   TEXT NOT NULL,
-        PRIMARY KEY (artifact_id, position)
-      );
-      INSERT INTO artifact_links (artifact_id, position, target_kind, target_id)
-        SELECT a.id, CAST(link.key AS INTEGER), 'artifact', link.value
-        FROM artifacts a, json_each(a.metadata, '$.artifactIds') AS link
-        WHERE json_type(a.metadata, '$.artifactIds') = 'array';
-      INSERT INTO artifact_links (artifact_id, position, target_kind, target_id)
-        SELECT a.id, CAST(link.key AS INTEGER), 'event', link.value
-        FROM artifacts a, json_each(a.metadata, '$.eventIds') AS link
-        WHERE json_type(a.metadata, '$.eventIds') = 'array';
-
-      CREATE TABLE report_texts (
-        artifact_id TEXT PRIMARY KEY REFERENCES artifacts(id) ON DELETE CASCADE,
-        narration   TEXT NOT NULL DEFAULT '',
-        sources     TEXT NOT NULL DEFAULT '[]'
-      );
-      INSERT INTO report_texts (artifact_id, narration, sources)
-        SELECT id,
-               COALESCE(json_extract(metadata, '$.narration'), ''),
-               COALESCE(json_extract(metadata, '$.sources'), json('[]'))
-        FROM artifacts WHERE kind = 'report-text';
-
-      CREATE TABLE audio_artifacts (
-        artifact_id TEXT PRIMARY KEY REFERENCES artifacts(id) ON DELETE CASCADE,
-        duration_ms INTEGER
-      );
-      INSERT INTO audio_artifacts (artifact_id, duration_ms)
-        SELECT id, json_extract(metadata, '$.durationMs')
-        FROM artifacts WHERE kind = 'audio'
-          AND json_extract(metadata, '$.durationMs') IS NOT NULL;
-
-      UPDATE artifacts
-        SET metadata = json_remove(
-          metadata,
-          '$.artifactIds', '$.eventIds', '$.narration', '$.sources',
-          '$.durationMs', '$.reportId', '$.mime'
-        );
+      CREATE TABLE artifact_texts ( artifact_id TEXT PRIMARY KEY REFERENCES artifacts(id) ON DELETE CASCADE, content TEXT NOT NULL );
+      INSERT INTO artifact_texts (artifact_id, content) SELECT id, content FROM artifacts WHERE content IS NOT NULL;
+      CREATE TABLE artifact_links ( artifact_id TEXT NOT NULL REFERENCES artifacts(id) ON DELETE CASCADE, position INTEGER NOT NULL, target_kind TEXT NOT NULL, target_id TEXT NOT NULL, PRIMARY KEY (artifact_id, position) );
+      INSERT INTO artifact_links (artifact_id, position, target_kind, target_id) SELECT a.id, CAST(link.key AS INTEGER), 'artifact', link.value FROM artifacts a, json_each(a.metadata, '$.artifactIds') AS link WHERE json_type(a.metadata, '$.artifactIds') = 'array';
+      INSERT INTO artifact_links (artifact_id, position, target_kind, target_id) SELECT a.id, CAST(link.key AS INTEGER), 'event', link.value FROM artifacts a, json_each(a.metadata, '$.eventIds') AS link WHERE json_type(a.metadata, '$.eventIds') = 'array';
+      CREATE TABLE report_texts ( artifact_id TEXT PRIMARY KEY REFERENCES artifacts(id) ON DELETE CASCADE, narration TEXT NOT NULL DEFAULT '', sources TEXT NOT NULL DEFAULT '[]' );
+      INSERT INTO report_texts (artifact_id, narration, sources) SELECT id, COALESCE(json_extract(metadata, '$.narration'), ''), COALESCE(json_extract(metadata, '$.sources'), json('[]')) FROM artifacts WHERE kind = 'report-text';
+      CREATE TABLE audio_artifacts ( artifact_id TEXT PRIMARY KEY REFERENCES artifacts(id) ON DELETE CASCADE, duration_ms INTEGER );
+      INSERT INTO audio_artifacts (artifact_id, duration_ms) SELECT id, json_extract(metadata, '$.durationMs') FROM artifacts WHERE kind = 'audio' AND json_extract(metadata, '$.durationMs') IS NOT NULL;
+      UPDATE artifacts SET metadata = json_remove( metadata, '$.artifactIds', '$.eventIds', '$.narration', '$.sources', '$.durationMs', '$.reportId', '$.mime' );
     `,
     run: (db, files) => {
       const rows = db
@@ -603,7 +294,6 @@ export const migrations: Migration[] = [
     `,
   },
 ];
-
 export function runMigrations(
   db: BunDatabaseType,
   files: ArtifactFileStore = new MemoryArtifactFileStore(),
@@ -615,7 +305,6 @@ export function runMigrations(
       applied_at INTEGER NOT NULL
     );
   `);
-
   // The old briefs table predates the artifacts schema. There is no upgrade
   // path: wipe the database instead of half-migrating.
   const legacy = db
@@ -628,7 +317,6 @@ export function runMigrations(
       "This database predates the artifacts schema. Delete the database file and start fresh.",
     );
   }
-
   const applied = new Set(
     db
       .query<{ id: number }, []>("SELECT id FROM _migrations")
@@ -637,7 +325,6 @@ export function runMigrations(
   );
   for (const migration of migrations) {
     if (applied.has(migration.id)) continue;
-
     const apply = db.transaction(() => {
       db.exec(migration.sql);
       migration.run?.(db, files);
@@ -647,7 +334,6 @@ export function runMigrations(
         Date.now(),
       );
     });
-
     apply();
   }
 }

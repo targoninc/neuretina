@@ -13,20 +13,16 @@ import { EventStore } from "../src/core/events/EventStore.ts";
 import { createLogger } from "../src/core/logger.ts";
 import type { ChatCommand } from "../src/capabilities/chat/ChatChannel.ts";
 import { waitForEvent } from "./support.ts";
-
 const log = createLogger("test", { level: "error" });
 const fetchSpy = spyOn(globalThis, "fetch");
-
 function mockFetch(
   implementation: (input: string | URL | Request, init?: RequestInit) => Promise<Response>,
 ): void {
   fetchSpy.mockImplementation(implementation as unknown as typeof fetch);
 }
-
 afterEach(() => {
   fetchSpy.mockReset();
 });
-
 describe("parseChatCommand", () => {
   test("parses commands and arguments", () => {
     expect(parseChatCommand("/start morning-report")).toEqual({
@@ -39,13 +35,11 @@ describe("parseChatCommand", () => {
     expect(parseChatCommand("/")).toBeNull();
   });
 });
-
 interface SentRequest {
   method: string;
   url: string;
   body?: string;
 }
-
 function setupListener(options: {
   allowedSenders?: string[];
   onCommand?: (command: ChatCommand) => Promise<string>;
@@ -59,10 +53,8 @@ function setupListener(options: {
     homeserverUrl: "https://matrix.test",
     accessToken: "tok",
   });
-
   const received: ChatCommand[] = [];
   const sent: SentRequest[] = [];
-
   mockFetch(async (input, init) => {
     const url = String(input);
     const method = init?.method ?? "GET";
@@ -191,7 +183,6 @@ function setupListener(options: {
     }
     return new Response("not found", { status: 404 });
   });
-
   const messages: MatrixTriggerInput[] = [];
   const listener = new MatrixCommandListener({
     client,
@@ -214,21 +205,17 @@ function setupListener(options: {
         return { answer: "Answer text" };
       }),
   });
-
   return { listener, kv, bus, received, sent, messages };
 }
-
 describe("MatrixCommandListener", () => {
   test("syncs, ignores own/non-command/other messages and replies to commands", async () => {
     const { listener, kv, bus, received, sent } = setupListener({
       allowedSenders: ["@user:matrix.test"],
     });
-
     const handled = waitForEvent(bus, "chat.command.handled");
     await listener.start();
     await handled;
     listener.stop();
-
     expect(received).toHaveLength(1);
     expect(received[0]).toMatchObject({
       command: "start",
@@ -236,30 +223,23 @@ describe("MatrixCommandListener", () => {
       sender: "@user:matrix.test",
       channel: "!room:matrix.test",
     });
-
     expect(sent).toHaveLength(1);
     expect(sent[0]?.method).toBe("PUT");
     expect(sent[0]?.body).toContain("ack:start");
-
     expect(kv.get("matrix.sync_token")).not.toBeNull();
   });
-
   test("respects the sender allowlist", async () => {
     const { listener, bus, received } = setupListener({
       allowedSenders: ["@someone-else:matrix.test"],
     });
-
     const receiverEvents: string[] = [];
     bus.subscribe("chat.*", (event) => receiverEvents.push(event.topic));
-
     await listener.start();
     await new Promise((resolve) => setTimeout(resolve, 150));
     listener.stop();
-
     expect(received).toHaveLength(0);
     expect(receiverEvents).toHaveLength(0);
   });
-
   test("replies with an error when the command handler throws", async () => {
     const { listener, bus, sent } = setupListener({
       allowedSenders: ["@user:matrix.test"],
@@ -267,21 +247,17 @@ describe("MatrixCommandListener", () => {
         throw new Error("handler exploded");
       },
     });
-
     const failed = waitForEvent(bus, "chat.command.failed");
     await listener.start();
     await failed;
-
     const deadline = Date.now() + 2000;
     while (sent.length === 0 && Date.now() < deadline) {
       await new Promise((resolve) => setTimeout(resolve, 10));
     }
     listener.stop();
-
     expect(sent).toHaveLength(1);
     expect(sent[0]?.body).toContain("handler exploded");
   });
-
   test("answers follow-up questions that quote one of the bot's messages", async () => {
     const { listener, bus, sent, messages } = setupListener({});
     // Simulate a message the bot sent earlier (summary text delivery).
@@ -290,12 +266,10 @@ describe("MatrixCommandListener", () => {
       { correlationId: "c-bot", channel: "!room:matrix.test", eventId: "$botmsg" },
       { source: "test" },
     );
-
     const answered = waitForEvent(bus, "chat.question.answered");
     await listener.start();
     await answered;
     listener.stop();
-
     // Only the reply quoting *our* message is answered (with the quote
     // fallback stripped and the chain resolved); the one quoting someone
     // else is dispatched but not answered.
@@ -309,11 +283,9 @@ describe("MatrixCommandListener", () => {
     expect(messages[0]?.chain).toEqual([
       expect.objectContaining({ eventId: "$botmsg", fromBot: true, body: "Morning report" }),
     ]);
-
     const reply = sent.find((request) => request.body?.includes("Answer text"));
     expect(reply?.body).toContain('"event_id":"$m5"');
   });
-
   test("watches a direct-message room when the channel has no fixed room", async () => {
     const db = new SqliteDatabase(":memory:");
     const kv = new KeyValueRepository(db);
@@ -321,7 +293,6 @@ describe("MatrixCommandListener", () => {
     const client = new MatrixClient({ homeserverUrl: "https://matrix.test", accessToken: "tok" });
     const messages: MatrixTriggerInput[] = [];
     let createdRooms = 0;
-
     mockFetch(async (input, init) => {
       const url = String(input);
       const method = init?.method ?? "GET";
@@ -371,7 +342,6 @@ describe("MatrixCommandListener", () => {
       if (url.includes("/send/m.room.message/")) return Response.json({ event_id: "$evt" });
       return new Response("not found", { status: 404 });
     });
-
     const listener = new MatrixCommandListener({
       client,
       kv,
@@ -384,12 +354,10 @@ describe("MatrixCommandListener", () => {
         return { answer: "Answer text" };
       },
     });
-
     const answered = waitForEvent(bus, "chat.question.answered");
     await listener.start();
     await answered;
     listener.stop();
-
     expect(createdRooms).toBe(1);
     expect(messages).toHaveLength(1);
     expect(messages[0]).toMatchObject({
@@ -398,7 +366,6 @@ describe("MatrixCommandListener", () => {
       replyToBot: true,
     });
   });
-
   test("answers thread replies and legacy reply markers quoting the bot", async () => {
     const { listener, bus, sent, messages } = setupListener({
       extraBatches: {
@@ -438,14 +405,12 @@ describe("MatrixCommandListener", () => {
       { correlationId: "c-bot", channel: "!room:matrix.test", eventId: "$botmsg" },
       { source: "test" },
     );
-
     await listener.start();
     const deadline = Date.now() + 3000;
     while (messages.length < 2 && Date.now() < deadline) {
       await new Promise((resolve) => setTimeout(resolve, 10));
     }
     listener.stop();
-
     expect(messages).toHaveLength(2);
     expect(messages[0]).toMatchObject({
       body: "what about X?",
@@ -457,14 +422,12 @@ describe("MatrixCommandListener", () => {
       quotedEventId: "$botmsg",
       replyToBot: true,
     });
-
     const replies = sent.filter((request) => request.body?.includes("Answer text"));
     expect(replies).toHaveLength(2);
     expect(replies[0]?.body).toContain('"event_id":"$m7"');
     expect(replies[1]?.body).toContain('"event_id":"$m8"');
   });
 });
-
 describe("stripReplyFallback", () => {
   test("removes the quoted reply lines", () => {
     expect(stripReplyFallback("> <@bot:test> Report title\n\nwhat is X?")).toBe("what is X?");

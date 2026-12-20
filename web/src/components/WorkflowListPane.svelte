@@ -1,12 +1,10 @@
-<script lang="ts">
-  import { Button, Icon, ListItem, Select } from "m3-svelte";
+<script lang="ts">  import { Button, Icon, ListItem, Select } from "m3-svelte";
   import iconAdd from "@ktibow/iconset-material-symbols/add";
   import iconPlay from "@ktibow/iconset-material-symbols/play-arrow";
   import type { WorkflowInfo } from "../lib/api";
   import { workflowHeadline, workflowOverline } from "../lib/workflows";
   import DataList from "./DataList.svelte";
   import Pane from "./Pane.svelte";
-
   interface Props {
     workflows: WorkflowInfo[];
     contextOptions: Array<{ text: string; value: string }>;
@@ -17,7 +15,6 @@
     onopen: (id: string) => void;
     onrun: (id: string) => void;
   }
-
   let { workflows, contextOptions, context, selectedId, oncreate, oncontext, onopen, onrun }: Props =
     $props();
 </script>
@@ -69,9 +66,5 @@
 
 <style>
   /* The run action stands out with the tertiary accent color. */
-  .run-button {
-    display: contents;
-    --m3c-primary: var(--m3c-tertiary);
-    --m3c-on-primary: var(--m3c-on-tertiary);
-  }
+  .run-button { display: contents; --m3c-primary: var(--m3c-tertiary); --m3c-on-primary: var(--m3c-on-tertiary); }
 </style>

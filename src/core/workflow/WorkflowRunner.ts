@@ -10,43 +10,24 @@ import type {
 } from "../../domain/runs/WorkflowRunRepository.ts";
 import { errorMessage } from "../errors.ts";
 import type { TriggerInfo, Workflow, WorkflowRegistry } from "./Workflow.ts";
-
 export interface WorkflowRunnerDeps {
   workflows: WorkflowRegistry;
   runs: WorkflowRunStore;
   bus: EventBus;
   logger: Logger;
   statuses: StatusHub;
-  /** Live price table for metered providers (settings can change at runtime). */
 }
-
 export interface StartRunOptions {
   workflow: string;
-  /** Defaults to the workflow's own context, then the engine default. */
   contextId?: string;
   trigger: TriggerKind;
   input?: Record<string, unknown>;
-  /** Trigger-specific origin, recorded on the run (job id, matrix event, etc). */
   detail?: Record<string, unknown>;
-  /** Reuse a known id (the scheduler passes its correlation id). */
   runId?: string;
 }
-
-/**
- * Starts workflow runs: persists the run, executes the workflow with its run
- * context (correlation id = run id) and records the outcome. Every trigger
- * (schedule, matrix, manual) goes through here.
- */
 export class WorkflowRunner {
   private readonly active = new Map<string, { controller: AbortController; done: Promise<void> }>();
-
   constructor(private readonly deps: WorkflowRunnerDeps) {}
-
-  /**
-   * Signals cancellation of an active run and resolves once it has unwound
-   * (`false` when the run is not active). Callers own the cleanup: delete the
-   * run and its artifacts afterwards.
-   */
   async cancel(id: string): Promise<boolean> {
     const active = this.active.get(id);
     if (!active) return false;
@@ -54,12 +35,10 @@ export class WorkflowRunner {
     await active.done;
     return true;
   }
-
   async start(options: StartRunOptions): Promise<WorkflowRun> {
     const workflow = this.deps.workflows.get(options.workflow);
     const contextId = options.contextId ?? workflow.definition.contextId ?? DEFAULT_CONTEXT_ID;
     const trigger: TriggerInfo = { kind: options.trigger, detail: options.detail ?? {} };
-
     const run = this.deps.runs.create({
       id: options.runId,
       workflow: workflow.definition.id,
@@ -68,11 +47,8 @@ export class WorkflowRunner {
       triggerDetail: options.detail,
       input: options.input,
     });
-
     return this.execute(run, workflow, { contextId, trigger, input: options.input });
   }
-
-  /** Executes an existing run, e.g. one interrupted by a restart. */
   async resume(run: WorkflowRun): Promise<WorkflowRun> {
     const workflow = this.deps.workflows.get(run.workflow);
     return this.execute(run, workflow, {
@@ -81,17 +57,9 @@ export class WorkflowRunner {
       input: run.input,
     });
   }
-
-  /**
-   * Resumes every persisted run that was still running when the process
-   * stopped. Runs whose workflow is no longer registered are failed; the
-   * others continue from their checkpoints (fire-and-forget). Returns how
-   * many were resumed.
-   */
   async resumeInterrupted(): Promise<number> {
     const interrupted = this.deps.runs.list({ limit: 500 }).filter((run) => run.status === "running");
     let resumed = 0;
-
     for (const run of interrupted) {
       try {
         this.deps.workflows.get(run.workflow);
@@ -102,7 +70,6 @@ export class WorkflowRunner {
         });
         continue;
       }
-
       void this.resume(run).catch((error) => {
         this.deps.logger.warn("resuming an interrupted run failed", {
           runId: run.id,
@@ -111,10 +78,8 @@ export class WorkflowRunner {
       });
       resumed += 1;
     }
-
     return resumed;
   }
-
   private async execute(
     run: WorkflowRun,
     workflow: Workflow,
@@ -130,7 +95,6 @@ export class WorkflowRunner {
       settled = resolve;
     });
     this.active.set(run.id, { controller, done });
-
     this.deps.bus.publish(
       "workflow.started",
       {
@@ -142,7 +106,6 @@ export class WorkflowRunner {
       },
       { source: "workflow-runner", correlationId: run.id },
     );
-
     try {
       const output = await workflow.run(options.input, {
         correlationId: run.id,
@@ -157,7 +120,6 @@ export class WorkflowRunner {
         checkpoint: (data) => this.deps.runs.saveCheckpoint(run.id, data),
         resume: run.checkpoint,
       });
-
       const skipped =
         Boolean(output) &&
         typeof output === "object" &&
@@ -168,7 +130,6 @@ export class WorkflowRunner {
         output,
         ...(report ? { cost: report } : {}),
       });
-
       this.deps.bus.publish(
         "workflow.finished",
         {
@@ -182,12 +143,10 @@ export class WorkflowRunner {
         },
         { source: "workflow-runner", correlationId: run.id },
       );
-
       return finished;
     } catch (error) {
       const message = errorMessage(error);
       const report = costReport(cost);
-
       if (controller.signal.aborted) {
         const cancelled = this.deps.runs.finish(run.id, {
           status: "cancelled",
@@ -207,7 +166,6 @@ export class WorkflowRunner {
         logger.warn("workflow cancelled", { correlationId: run.id });
         return cancelled;
       }
-
       this.deps.runs.finish(run.id, {
         status: "failed",
         error: message,
@@ -233,7 +191,6 @@ export class WorkflowRunner {
     }
   }
 }
-
 function costReport(tracker: CostTracker): ReturnType<CostTracker["report"]> | undefined {
   const report = tracker.report();
   return report.lines.length > 0 ? report : undefined;

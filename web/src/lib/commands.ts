@@ -22,11 +22,6 @@ import type {
   WorkflowRunDetail,
   WorkflowRunInfo,
 } from "./api";
-
-/**
- * Sends a message over the WebSocket connection and resolves with the handler
- * result. Every backend interaction from the UI uses this; no HTTP endpoints.
- */
 export async function send<T = unknown>(
   type: string,
   payload?: unknown,
@@ -34,40 +29,24 @@ export async function send<T = unknown>(
 ): Promise<T> {
   return connection.request<T>(type, payload, timeoutMs);
 }
-
+const verify =
+  (command: string) =>
+  (connection: Record<string, unknown>): Promise<{ ok: boolean; detail: string }> =>
+    send<{ ok: boolean; detail: string }>(command, connection);
 export const commands = {
   config: () => send<AppConfigInfo>("config.get"),
-
   settings: {
     list: () => send<SettingInfo[]>("settings.list"),
     set: (key: string, value: string) => send<SettingInfo>("settings.set", { key, value }),
     clear: (key: string) => send<SettingInfo>("settings.clear", { key }),
   },
-
-  llm: {
-    verify: (connection: Record<string, unknown>) =>
-      send<{ ok: boolean; detail: string }>("llm.provider.verify", connection),
-  },
-
-  decision: {
-    verify: (connection: Record<string, unknown>) =>
-      send<{ ok: boolean; detail: string }>("decision.model.verify", connection),
-  },
-
-  search: {
-    verify: (connection: Record<string, unknown>) =>
-      send<{ ok: boolean; detail: string }>("search.provider.verify", connection),
-  },
-
-  finance: {
-    verify: (connection: Record<string, unknown>) =>
-      send<{ ok: boolean; detail: string }>("finance.provider.verify", connection),
-  },
-
+  llm: { verify: verify("llm.provider.verify") },
+  decision: { verify: verify("decision.model.verify") },
+  search: { verify: verify("search.provider.verify") },
+  finance: { verify: verify("finance.provider.verify") },
   contexts: {
     list: () => send<AppContextInfo[]>("context.list"),
   },
-
   topics: {
     list: (contextId?: string) => send<Topic[]>("topic.list", { contextId }),
     create: (input: { name: string; description?: string; contextId?: string }) =>
@@ -76,7 +55,6 @@ export const commands = {
       send<Topic>("topic.update", { id, ...patch }),
     remove: (id: string) => send<{ ok: boolean }>("topic.delete", { id }),
   },
-
   jobs: {
     list: () => send<ScheduledJob[]>("job.list"),
     create: (input: {
@@ -96,7 +74,6 @@ export const commands = {
     run: (id: string) =>
       send<{ started: boolean; jobId: string; workflow: string; runId: string }>("job.run", { id }),
   },
-
   reports: {
     list: () => send<Report[]>("report.list"),
     get: (id: string) => send<Report>("report.get", { id }),
@@ -116,7 +93,6 @@ export const commands = {
       channels,
     }),
   },
-
   userWorkflows: {
     list: () => send<UserWorkflowInfo[]>("workflow.user.list"),
     create: (input: { name: string; inputs: Record<string, unknown>; stopAfter?: string }) =>
@@ -127,7 +103,6 @@ export const commands = {
     ) => send<UserWorkflowInfo>("workflow.user.update", { id, ...patch }),
     remove: (id: string) => send<{ ok: boolean }>("workflow.user.remove", { id }),
   },
-
   delivery: {
     channels: () => send<DeliveryChannelInfo[]>("delivery.channel.list"),
     createChannel: (input: { type: DeliveryChannelType; name: string; config?: Record<string, unknown> }) =>
@@ -148,7 +123,6 @@ export const commands = {
     list: (filter: { reportId?: string; runId?: string } = {}) =>
       send<DeliveryRecord[]>("delivery.list", filter),
   },
-
   workflows: {
     list: () => send<WorkflowInfo[]>("workflow.list"),
     run: (id: string, input: Record<string, unknown> = {}, contextId?: string) =>
@@ -168,7 +142,6 @@ export const commands = {
     cancel: (id: string) =>
       send<{ ok: boolean; runId: string; cancelling: boolean }>("workflow.run.cancel", { id }),
   },
-
   artifacts: {
     list: (options: { kind?: string; workflow?: string; parentId?: string; limit?: number } = {}) =>
       send<ArtifactInfo[]>("artifact.list", options),
@@ -191,16 +164,11 @@ export const commands = {
     remove: (id: string) =>
       send<{ ok: boolean; artifactId: string; kind: string }>("artifact.delete", { id }),
   },
-
   timeline: {
-    /** Dated events by id (the ones a timeline artifact references). */
     events: (ids?: string[]) => send<TimelineEvent[]>("timeline.event.list", { ids }),
   },
-
   data: {
-    /** Snapshot of the hand-configured parts of this account. */
     export: () => send<DataBundle>("data.export"),
-    /** Merges a bundle into this account; returns what was imported. */
     import: (bundle: DataBundle) => send<DataImportSummary>("data.import", { bundle }),
   },
 };

@@ -1,5 +1,4 @@
-<script lang="ts">
-  import { Button, Icon } from "m3-svelte";
+<script lang="ts">  import { Button, Icon } from "m3-svelte";
   import iconLabel from "@ktibow/iconset-material-symbols/label";
   import iconLink from "@ktibow/iconset-material-symbols/link";
   import iconMic from "@ktibow/iconset-material-symbols/mic";
@@ -8,7 +7,7 @@
   import { commands } from "../lib/commands";
   import type { Report } from "../lib/api";
   import { copyText } from "../lib/clipboard";
-  import { reportError, reportSuccess } from "../lib/feedback";
+  import { reportError, reportSuccess, runAction } from "../lib/feedback";
   import { formatDateTime, formatRelativeTime } from "../lib/format";
   import { reportTitle } from "../lib/reports";
   import { useRefresh } from "../lib/refresh.svelte";
@@ -20,19 +19,15 @@
   import Pane from "./Pane.svelte";
   import ResendReportDialog from "./ResendReportDialog.svelte";
   import TimelineView from "./TimelineView.svelte";
-
   let reports = $state<Report[]>([]);
   let selected = $state<Report | null>(null);
   let audioUrl = $state<string | null>(null);
   let confirmingDelete = $state(false);
   let deleting = $state(false);
   let generating = $state(false);
-
   let resendOpen = $state(false);
-
   const route = $derived(router.current);
   const reportId = $derived(route.segments[0] ?? null);
-
   // The source filter lives in `?source=`; typing rewrites the current
   // history entry so back/forward are not flooded with filter states.
   let sourceFilter = $state(route.query.source ?? "");
@@ -40,12 +35,10 @@
     const query = route.query.source ?? "";
     if (query !== sourceFilter) sourceFilter = query;
   });
-
   function setSourceFilter(value: string): void {
     sourceFilter = value;
     router.navigate(paths.reports(reportId, { source: value.trim() || undefined }), { replace: true });
   }
-
   async function refreshList(): Promise<void> {
     try {
       reports = await commands.reports.list();
@@ -53,14 +46,12 @@
       reportError(error);
     }
   }
-
   async function loadReport(id: string): Promise<void> {
     try {
       const report = await commands.reports.get(id);
       if (reportId !== id) return;
       selected = report;
       audioUrl = null;
-
       // The artifacts come with the report, in display order; only the audio
       // bytes need a separate fetch.
       const audio = report.hasAudio ? await commands.reports.audio(id) : null;
@@ -70,7 +61,6 @@
       reportError(error);
     }
   }
-
   // The URL owns the selection: /reports/<id> loads the report, /reports clears it.
   $effect(() => {
     const id = reportId;
@@ -81,7 +71,6 @@
     }
     void loadReport(id);
   });
-
   async function copyLink(): Promise<void> {
     if (!selected) return;
     try {
@@ -93,38 +82,26 @@
       reportError(error);
     }
   }
-
   async function generateVoice(): Promise<void> {
     if (!selected || generating) return;
-    generating = true;
-    try {
-      const result = await commands.reports.generateAudio(selected.id);
-      reportSuccess(
-        `Voice generated (${Math.round(result.bytes / 1024)} KB) and sent to Matrix`,
-      );
-    } catch (error) {
-      reportError(error);
-    } finally {
-      generating = false;
-    }
+    await runAction(
+      (value) => (generating = value),
+      () => commands.reports.generateAudio(selected.id),
+      (result) => `Voice generated (${Math.round(result.bytes / 1024)} KB) and sent to Matrix`,
+    );
   }
-
   async function deleteSelected(): Promise<void> {
     if (!selected || deleting) return;
     const target = selected;
     deleting = true;
     router.navigate(paths.reports());
-    try {
-      await commands.reports.remove(target.id);
-      confirmingDelete = false;
-      reportSuccess("Report deleted");
-    } catch (error) {
-      reportError(error);
-    } finally {
-      deleting = false;
-    }
+    const removed = await runAction(
+      (value) => (deleting = value),
+      () => commands.reports.remove(target.id),
+      "Report deleted",
+    );
+    if (removed) confirmingDelete = false;
   }
-
   useRefresh(
     ["report.generated", "tts.synthesized", "message.voice.sent", "report.deleted", "artifact.deleted"],
     async () => {
@@ -242,22 +219,11 @@
 </Pane>
 
 <style>
-  audio {
-    width: 100%;
-    margin-bottom: var(--space-medium);
-  }
+  audio { width: 100%; margin-bottom: var(--space-medium); }
 
-  .report-body {
-    width: 100%;
-    max-width: 800px;
-    margin-inline: auto;
-  }
+  .report-body { width: 100%; max-width: 800px; margin-inline: auto; }
 
-  .timeline {
-    margin-bottom: var(--space-large);
-    padding-bottom: var(--space-small);
-    border-bottom: 1px solid var(--m3c-outline-variant);
-  }
+  .timeline { margin-bottom: var(--space-large); padding-bottom: var(--space-small); border-bottom: 1px solid var(--m3c-outline-variant); }
 
   .report-row {
     display: flex;
@@ -276,53 +242,19 @@
     cursor: pointer;
   }
 
-  .entry:not(.selected) .report-row:hover {
-    background-color: var(--m3c-surface-container-high);
-  }
+  .entry:not(.selected) .report-row:hover { background-color: var(--m3c-surface-container-high); }
 
-  .report-title {
-    width: 100%;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-size: var(--font-medium);
-    font-weight: 500;
-  }
+  .report-title { width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--font-medium); font-weight: 500; }
 
-  .badges {
-    display: inline-flex;
-    gap: var(--space-small);
-    align-items: center;
-  }
+  .badges { display: inline-flex; gap: var(--space-small); align-items: center; }
 
-  .badge {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-small);
-    padding: 0 var(--space-small);
-    border-radius: var(--m3-shape-full);
-    font-size: var(--font-small);
-    line-height: 1.4;
-    white-space: nowrap;
-  }
+  .badge { display: inline-flex; align-items: center; gap: var(--space-small); padding: 0 var(--space-small); border-radius: var(--m3-shape-full); font-size: var(--font-small); line-height: 1.4; white-space: nowrap; }
 
-  .badge.topics {
-    background-color: var(--m3c-secondary-container);
-    color: var(--m3c-on-secondary-container);
-  }
+  .badge.topics { background-color: var(--m3c-secondary-container); color: var(--m3c-on-secondary-container); }
 
-  .badge.sources {
-    background-color: var(--m3c-surface-container-highest);
-    color: var(--m3c-on-surface-variant);
-  }
+  .badge.sources { background-color: var(--m3c-surface-container-highest); color: var(--m3c-on-surface-variant); }
 
-  .badge.audio.has-audio {
-    background-color: var(--m3c-tertiary-container);
-    color: var(--m3c-on-tertiary-container);
-  }
+  .badge.audio.has-audio { background-color: var(--m3c-tertiary-container); color: var(--m3c-on-tertiary-container); }
 
-  .badge.audio:not(.has-audio) {
-    border: 1px solid var(--m3c-outline-variant);
-    color: var(--m3c-on-surface-variant);
-  }
+  .badge.audio:not(.has-audio) { border: 1px solid var(--m3c-outline-variant); color: var(--m3c-on-surface-variant); }
 </style>

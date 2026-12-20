@@ -1,9 +1,6 @@
-<script lang="ts">
-  interface Props {
-    /** Diameter of the dot in pixels. */
+<script lang="ts">  interface Props {
     size?: number;
   }
-
   let { size = 10 }: Props = $props();
 </script>
 
@@ -24,20 +21,12 @@
   }
 
   @keyframes pulse {
-    0%,
-    100% {
-      opacity: 0.4;
-    }
+    0%, 100% { opacity: 0.4; }
 
-    50% {
-      opacity: 1;
-    }
+    50% { opacity: 1; }
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .pulse {
-      animation: none;
-      opacity: 0.8;
-    }
+    .pulse { animation: none; opacity: 0.8; }
   }
 </style>

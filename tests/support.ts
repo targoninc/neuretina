@@ -33,7 +33,6 @@ import type {
 import type { DeliveryAttempt, DeliverInput } from "../src/delivery/DeliveryService.ts";
 import type { WorkflowDefinition } from "../src/core/workflow/definition.ts";
 import type { Workflow, WorkflowRunContext } from "../src/core/workflow/Workflow.ts";
-
 export function testConfig(overrides: Record<string, string | undefined> = {}): AppConfig {
   return loadConfig({
     DB_PATH: ":memory:",
@@ -43,8 +42,6 @@ export function testConfig(overrides: Record<string, string | undefined> = {}): 
     ...overrides,
   });
 }
-
-/** A kernel wired with the standard test stubs; override anything as needed. */
 export async function createTestKernel(overrides: KernelOverrides = {}): Promise<Kernel> {
   return createKernel({
     config: overrides.config ?? testConfig(),
@@ -56,7 +53,6 @@ export async function createTestKernel(overrides: KernelOverrides = {}): Promise
     ...overrides,
   });
 }
-
 export function completion(
   text: string,
   toolCalls: LlmCompletionResult["toolCalls"] = [],
@@ -64,7 +60,6 @@ export function completion(
 ): LlmCompletionResult {
   return { text, toolCalls, finishReason: "stop", model: "stub", usage };
 }
-
 export function stubLlm(
   responder: (request: LlmCompletionRequest) => LlmCompletionResult | Promise<LlmCompletionResult>,
 ): LlmProvider {
@@ -74,7 +69,6 @@ export function stubLlm(
     complete: async (request) => responder(request),
   };
 }
-
 export function stubSearch(
   name: string,
   kind: SearchKind,
@@ -91,7 +85,6 @@ export function stubSearch(
     }),
   };
 }
-
 export function stubFinance(
   results: SearchResult[] = [],
   answer = "Stub finance answer",
@@ -114,12 +107,10 @@ export function stubFinance(
     }),
   };
 }
-
 export class StubMessaging implements MessagingProvider {
   readonly name = "stub-messaging";
   readonly defaultChannel = "!test:example.org";
   readonly sent: Array<{ message: OutboundMessage; sent: SentMessage }> = [];
-
   async send(message: OutboundMessage): Promise<SentMessage> {
     const sent: SentMessage = {
       id: `event-${this.sent.length + 1}`,
@@ -130,15 +121,12 @@ export class StubMessaging implements MessagingProvider {
     return sent;
   }
 }
-
 export class StubTts implements TextToSpeechProvider {
   readonly name = "stub-tts";
   readonly defaultVoiceId = "stub-voice";
   readonly requests: string[] = [];
   options: { mimeType?: string; extension?: string; durationMs?: number } = {};
-  /** When set, synthesize() rejects with this message. */
   failWith?: string;
-
   async synthesize(request: { text: string }) {
     this.requests.push(request.text);
     if (this.failWith) throw new Error(this.failWith);
@@ -150,8 +138,6 @@ export class StubTts implements TextToSpeechProvider {
     };
   }
 }
-
-/** Records the messages a delivery channel sender receives. */
 export class StubChannelSender implements DeliveryChannelSender {
   readonly name = "stub-channel";
   readonly sent: Array<{
@@ -163,20 +149,16 @@ export class StubChannelSender implements DeliveryChannelSender {
     filename?: string;
     caption?: string;
   }> = [];
-  /** When set, sends of that kind reject with this message. */
   failText?: string;
   failVoice?: string;
-
   async verify(): Promise<string> {
     return "verified";
   }
-
   async sendText(input: DeliveryTextInput): Promise<DeliverySentMessage> {
     if (this.failText) throw new Error(this.failText);
     this.sent.push({ kind: "text", text: input.text, ...(input.html ? { html: input.html } : {}) });
     return { eventId: `evt-${this.sent.length}` };
   }
-
   async sendVoice(input: DeliveryVoiceInput): Promise<DeliverySentMessage> {
     if (this.failVoice) throw new Error(this.failVoice);
     this.sent.push({
@@ -190,8 +172,6 @@ export class StubChannelSender implements DeliveryChannelSender {
     return { eventId: `evt-${this.sent.length}` };
   }
 }
-
-/** Minimal workflow with a code-shaped definition, for runner-level tests. */
 export function stubWorkflow<TInput = unknown, TOutput = unknown>(options: {
   id: string;
   title?: string;
@@ -213,29 +193,21 @@ export function stubWorkflow<TInput = unknown, TOutput = unknown>(options: {
     run: options.run,
   };
 }
-
-/** Stands in for the DeliveryService in kernel-level tests. */
 export class StubDeliveryService {
   readonly delivered: DeliverInput[] = [];
-  /** Channel ids returned for every step-output target (default: one channel). */
   channels: string[] = ["chan-1"];
-  /** Returned by deliver(); defaults to one successful channel. */
   results?: DeliveryAttempt[];
-
   async deliver(input: DeliverInput): Promise<DeliveryAttempt[]> {
     this.delivered.push(input);
     return this.results ?? [{ channelId: "chan-1", status: "sent", eventId: "event-1" }];
   }
-
   channelsFor(): string[] {
     return this.channels;
   }
-
   workflowChannels(): string[] {
     return this.channels;
   }
 }
-
 export const sampleResults: SearchResult[] = [
   {
     title: "Example article",
@@ -251,8 +223,6 @@ export const sampleResults: SearchResult[] = [
     source: "news.example.org",
   },
 ];
-
-/** Polls `condition` until it holds; throws once the deadline passes. */
 export async function waitUntil(
   condition: () => boolean,
   timeoutMs = 3000,
@@ -264,7 +234,6 @@ export async function waitUntil(
     await new Promise((resolve) => setTimeout(resolve, intervalMs));
   }
 }
-
 export function waitForEvent(
   bus: EventBus,
   topic: string,
@@ -273,12 +242,10 @@ export function waitForEvent(
 ): Promise<DomainEvent> {
   return new Promise((resolve, reject) => {
     let unsubscribe: (() => void) | null = null;
-
     const timer = setTimeout(() => {
       unsubscribe?.();
       reject(new Error(`Timed out waiting for "${topic}"`));
     }, timeoutMs);
-
     unsubscribe = bus.subscribe(topic, (event) => {
       if (!predicate(event)) return;
       clearTimeout(timer);

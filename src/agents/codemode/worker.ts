@@ -1,44 +1,25 @@
-/**
- * Code-mode sandbox worker.
- *
- * Runs in its own Bun process with a stripped environment. It evaluates the
- * model-written program and reaches the host's tools only through
- * newline-delimited JSON on stdio: the program can never see API keys, and
- * network, process and filesystem-style globals are removed before it runs.
- *
- * This is a sandbox of convenience, not a hardened security boundary — the
- * host also screens the code and keeps a timeout on the process.
- */
-
 interface Job {
   code: string;
   tools: string[];
 }
-
 interface ResultMessage {
   type: "result";
   id: number;
   result?: unknown;
   error?: string;
 }
-
 type Incoming = { type: "job"; code: string; tools: string[] } | ResultMessage;
-
 const stdout = process.stdout;
 const stdin = Bun.stdin.stream().getReader();
 const decoder = new TextDecoder();
-
 const writeLine = (message: unknown): void => {
   stdout.write(`${JSON.stringify(message)}\n`);
 };
-
 const MAX_LOGS = 100;
 const logs: string[] = [];
-
 function pushLog(text: string): void {
   if (logs.length < MAX_LOGS) logs.push(text.slice(0, 2000));
 }
-
 function formatLog(values: unknown[]): string {
   return values
     .map((value) => {
@@ -52,7 +33,6 @@ function formatLog(values: unknown[]): string {
     })
     .join(" ");
 }
-
 const sandboxConsole = {
   log: (...values: unknown[]) => pushLog(formatLog(values)),
   info: (...values: unknown[]) => pushLog(formatLog(values)),
@@ -60,10 +40,8 @@ const sandboxConsole = {
   error: (...values: unknown[]) => pushLog(formatLog(values)),
   debug: (...values: unknown[]) => pushLog(formatLog(values)),
 };
-
 const pending = new Map<number, (value: unknown) => void>();
 let nextId = 1;
-
 function callTool(name: string, args: unknown): Promise<unknown> {
   const id = nextId++;
   writeLine({ type: "call", id, name, args: args ?? {} });
@@ -71,22 +49,13 @@ function callTool(name: string, args: unknown): Promise<unknown> {
     pending.set(id, resolve);
   });
 }
-
-/**
- * A failed tool call resolves to this instead of throwing, so one flaky
- * provider (a 502 from Bluesky, a finance timeout, …) can never abort the
- * whole program — `Promise.all` still completes and the code can carry on
- * with whatever succeeded.
- */
 function failedCall(error: string): Record<string, unknown> {
   return { error, results: [], reports: [], data: [], answer: "" };
 }
-
 let jobResolve: ((job: Job) => void) | undefined;
 const jobReady = new Promise<Job>((resolve) => {
   jobResolve = resolve;
 });
-
 function handleLine(line: string): void {
   let message: Incoming;
   try {
@@ -94,12 +63,10 @@ function handleLine(line: string): void {
   } catch {
     return;
   }
-
   if (message.type === "job") {
     jobResolve?.({ code: message.code, tools: message.tools });
     return;
   }
-
   if (message.type === "result") {
     const resolve = pending.get(message.id);
     if (!resolve) return;
@@ -107,7 +74,6 @@ function handleLine(line: string): void {
     resolve(typeof message.error === "string" ? failedCall(message.error) : message.result);
   }
 }
-
 void (async () => {
   let buffer = "";
   while (true) {
@@ -122,22 +88,13 @@ void (async () => {
     }
   }
 })();
-
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor as new (
   ...args: string[]
 ) => (...values: unknown[]) => Promise<unknown>;
-
-/** Models often wrap the program in a markdown fence; unwrap it before parsing. */
 function unwrapFence(code: string): string {
   const match = code.match(/^\s*```[^\n]*\n([\s\S]*?)\n?\s*```\s*$/);
   return (match?.[1] ?? code).trim();
 }
-
-/**
- * `new AsyncFunction` reports bare messages ("Parser error") that say nothing
- * about what was wrong. Add the error name, the offending program and how it
- * must be shaped, so the model can fix its code on the next attempt.
- */
 function describeParseFailure(error: unknown, code: string): Error {
   const name = error instanceof Error ? error.name : "Error";
   const message = error instanceof Error ? error.message : String(error);
@@ -147,7 +104,6 @@ function describeParseFailure(error: unknown, code: string): Error {
       `The code must be an async arrow function or a function body.\nProgram:\n${excerpt}`,
   );
 }
-
 // Cut the program off from everything except the tool functions before it runs.
 for (const key of [
   "fetch",
@@ -168,7 +124,6 @@ for (const key of [
   }
 }
 (globalThis as Record<string, unknown>).console = sandboxConsole;
-
 async function runProgram(job: Job): Promise<void> {
   // Dotted tool names (e.g. search.perplexity) become namespaced objects so
   // the program can call them naturally; plain names stay top-level functions.
@@ -189,7 +144,6 @@ async function runProgram(job: Job): Promise<void> {
   const params = [...plain.map(([name]) => name), ...namespaces.keys()];
   const values = [...plain.map(([, call]) => call), ...namespaces.values()];
   const code = unwrapFence(job.code);
-
   let program: (...values: unknown[]) => Promise<unknown>;
   try {
     const factory = new AsyncFunction(...params, `"use strict"; return (${code}\n);`);
@@ -206,11 +160,9 @@ async function runProgram(job: Job): Promise<void> {
       throw describeParseFailure(error, code);
     }
   }
-
   const result = await program(...values);
   writeLine({ type: "done", result: toJsonSafe(result), logs });
 }
-
 function toJsonSafe(value: unknown): unknown {
   if (value === undefined) return null;
   try {
@@ -220,7 +172,6 @@ function toJsonSafe(value: unknown): unknown {
     return { error: "the returned value was not JSON-serializable" };
   }
 }
-
 jobReady.then(runProgram).catch((error: unknown) => {
   writeLine({
     type: "error",

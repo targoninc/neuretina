@@ -16,13 +16,10 @@ import {
 } from "../src/workflows/EventTimeline.ts";
 import { SqliteDatabase } from "../src/infra/db/SqliteDatabase.ts";
 import { completion, stubLlm } from "./support.ts";
-
 const log = createLogger("test", { level: "error" });
-
 describe("EventRepository", () => {
   test("round-trips events with normalized fields and filters", () => {
     const repo = new EventRepository(new SqliteDatabase(":memory:"));
-
     const first = repo.upsert({
       date: "2026-09-01",
       entities: ["Nvidia", "nvidia"],
@@ -33,7 +30,6 @@ describe("EventRepository", () => {
     expect(first.entities).toEqual(["Nvidia"]);
     expect(first.tags).toEqual(["Markets", "AI"]);
     expect(repo.count()).toBe(1);
-
     const second = repo.upsert({
       date: "2026-09-05",
       entities: ["Rust"],
@@ -42,7 +38,6 @@ describe("EventRepository", () => {
     });
     // Most used tags first.
     expect(repo.tags()).toEqual(["AI", "Markets"]);
-
     // Updating keeps the fields that are not passed.
     const updated = repo.upsert({ id: first.id, date: "2026-09-02", title: "Nvidia earnings beat" });
     expect(updated.id).toBe(first.id);
@@ -51,7 +46,6 @@ describe("EventRepository", () => {
     expect(updated.entities).toEqual(["Nvidia"]);
     expect(updated.tags).toEqual(["Markets", "AI"]);
     expect(repo.count()).toBe(2);
-
     expect(repo.list().map((event) => event.title)).toEqual([
       "Rust 1.90",
       "Nvidia earnings beat",
@@ -66,17 +60,14 @@ describe("EventRepository", () => {
     expect(repo.list({ entities: ["rust"] }).map((event) => event.title)).toEqual(["Rust 1.90"]);
     expect(repo.list({ ids: [first.id] })).toHaveLength(1);
     expect(repo.list({ limit: 1 })).toHaveLength(1);
-
     expect(() => repo.upsert({ date: "yesterday", title: "x" })).toThrow(/YYYY-MM-DD/);
     expect(() => repo.upsert({ date: "2026-09-01", title: "  " })).toThrow(/title/);
     expect(() => repo.get("missing")).toThrow(/not found/);
-
     const removed = repo.remove(second.id);
     expect(removed.id).toBe(second.id);
     expect(repo.count()).toBe(1);
   });
 });
-
 describe("text similarity", () => {
   test("measures edit distance and percentage match", () => {
     expect(levenshteinDistance("kitten", "sitting")).toBe(3);
@@ -85,7 +76,6 @@ describe("text similarity", () => {
     expect(textSimilarity("Nvidia earnings", "Nvidia earnings beat")).toBeGreaterThan(0.7);
     expect(textSimilarity("Rust release", "EU AI Act ruling")).toBeLessThan(0.4);
   });
-
   test("matches on shared content words when the wording differs", () => {
     expect(
       tokenSimilarity(
@@ -113,7 +103,6 @@ describe("text similarity", () => {
     expect(tokenSimilarity("Rust release", "EU AI Act ruling")).toBe(0);
   });
 });
-
 describe("duplicate matching", () => {
   test("flags rewordings, merged details and cross-day repeats", () => {
     const stored = [
@@ -125,12 +114,10 @@ describe("duplicate matching", () => {
         title: "OpenAI DevDay: Dots agents, GPT-6.1 Sol and a Pro 500 tier",
       }),
     ];
-
     const candidates = (date: string, title: string) =>
       findCandidates({ date, title, entities: [], description: "" }, stored).map(
         (candidate) => candidate.event.id,
       );
-
     expect(
       candidates(
         "2026-09-30",
@@ -149,7 +136,6 @@ describe("duplicate matching", () => {
     expect(candidates("2026-09-29", "Nvidia ships containment software")).not.toContain("devday");
   });
 });
-
 describe("existing event dedup", () => {
   test("finds reworded duplicates across nearby days", () => {
     const a = event({
@@ -162,13 +148,11 @@ describe("existing event dedup", () => {
       date: "2026-09-30",
       title: "Google appeals two EU Digital Markets Act orders",
     });
-
     const pairs = findDuplicatePairs([a, b]);
     expect(pairs).toHaveLength(1);
     expect(pairs[0]?.keep.id).toBe("a");
     expect(pairs[0]?.drop.id).toBe("b");
   });
-
   test("merges stored duplicates through the review model", async () => {
     const events = new EventRepository(new SqliteDatabase(":memory:"));
     const older = events.upsert({
@@ -185,7 +169,6 @@ describe("existing event dedup", () => {
       tags: ["markets"],
       entities: ["EU"],
     });
-
     const llm = stubLlm((request) => {
       const system = request.messages[0]?.content ?? "";
       if (system.includes("extract dated events")) {
@@ -205,10 +188,8 @@ describe("existing event dedup", () => {
       }
       return completion("{}");
     });
-
     const extractor = new EventExtractor({ llm, events, logger: log });
     const result = await extractor.extract({ report: "# Report", sources: [] });
-
     expect(result.merged).toBe(1);
     expect(events.count()).toBe(1);
     const kept = events.get(older.id);
@@ -219,7 +200,6 @@ describe("existing event dedup", () => {
     expect(() => events.get(newer.id)).toThrow();
   });
 });
-
 describe("shortenTitle", () => {
   test("strips dates, markdown and clauses, then caps the length", () => {
     expect(shortenTitle("**2026-09-30: Gemini 4 Argon launches**")).toBe("Gemini 4 Argon launches");
@@ -240,7 +220,6 @@ describe("shortenTitle", () => {
     );
   });
 });
-
 describe("EventExtractor", () => {
   test("suggests events, reviews duplicates and grows the tag list", async () => {
     const events = new EventRepository(new SqliteDatabase(":memory:"));
@@ -250,12 +229,10 @@ describe("EventExtractor", () => {
       title: "Nvidia earnings",
       description: "Old note.",
     });
-
     const calls: string[] = [];
     const llm = stubLlm((request) => {
       const system = request.messages[0]?.content ?? "";
       calls.push(system);
-
       if (system.includes("extract dated events")) {
         return completion(
           JSON.stringify({
@@ -276,7 +253,6 @@ describe("EventExtractor", () => {
           }),
         );
       }
-
       if (system.includes("You review a newly suggested event")) {
         return completion(
           JSON.stringify({
@@ -289,7 +265,6 @@ describe("EventExtractor", () => {
           }),
         );
       }
-
       if (system.includes("strict categorizer")) {
         const user = JSON.parse(request.messages[1]?.content ?? "{}") as {
           event?: { title?: string };
@@ -306,17 +281,13 @@ describe("EventExtractor", () => {
           }),
         );
       }
-
       if (system.includes("Invent ONE short")) {
         return completion(JSON.stringify({ tag: "Developer Tools" }));
       }
-
       return completion("{}");
     });
-
     const extractor = new EventExtractor({ llm, events, logger: log });
     const result = await extractor.extract({ reportId: "report-1", report: "# Report", sources: [] });
-
     // The first suggestion updated the stored event instead of duplicating it.
     expect(result.events).toHaveLength(2);
     expect(events.count()).toBe(2);
@@ -326,18 +297,15 @@ describe("EventExtractor", () => {
     expect(updated.description).toContain("guidance rose");
     expect(updated.tags).toEqual(["markets"]);
     expect(updated.sourceReportId).toBe("report-1");
-
     // The second used "other": the decision step invented a tag, normalized it
     // and it is now part of the shared tag list.
     const rust = result.events.find((event) => event.title === "Rust 1.90 released");
     expect(rust?.tags).toEqual(["developer-tools"]);
     expect(result.newTags).toEqual(["developer-tools"]);
     expect(events.tags()).toContain("developer-tools");
-
     // suggest + review + categorize ×2 + generate.
     expect(calls).toHaveLength(5);
   });
-
   test("shortens long suggested titles before storing them", async () => {
     const events = new EventRepository(new SqliteDatabase(":memory:"));
     const llm = stubLlm((request) => {
@@ -358,16 +326,13 @@ describe("EventExtractor", () => {
       }
       return completion(JSON.stringify({ tags: [] }));
     });
-
     const extractor = new EventExtractor({ llm, events, logger: log });
     await extractor.extract({ report: "# Report", sources: [] });
-
     expect(events.list().map((stored) => stored.title)).toEqual([
       "Google launches Gemini 4 Argon frontier model",
     ]);
   });
 });
-
 describe("EventTimeline", () => {
   test("selects related events and renders markdown", () => {
     const anchor = event({ id: "a", date: "2026-09-30", tags: ["ai"], entities: ["OpenAI"] });
@@ -375,12 +340,10 @@ describe("EventTimeline", () => {
     const byTag = event({ id: "c", date: "2026-09-20", tags: ["ai"] });
     const unrelated = event({ id: "d", date: "2026-09-30", tags: ["markets"], entities: ["Nvidia"] });
     const staleTag = event({ id: "e", date: "2025-01-01", tags: ["ai"] });
-
     const selected = selectTimelineEvents([anchor], [anchor, byEntity, byTag, unrelated, staleTag]);
     expect(selected.map((entry) => entry.id)).toEqual(["a", "c", "b"]);
     expect(selected.some((entry) => entry.id === "d")).toBe(false);
     expect(selected.some((entry) => entry.id === "e")).toBe(false);
-
     const markdown = renderTimelineMarkdown(selected);
     expect(markdown).toContain("## Timeline");
     expect(markdown).toContain("### 2026-09-30");
@@ -388,14 +351,12 @@ describe("EventTimeline", () => {
     expect(markdown).toContain("#ai");
     expect(markdown).toContain("OpenAI");
   });
-
   test("renders a monospace timeline for chat code blocks", () => {
     const events = [
       event({ id: "b", date: "2026-09-30", title: "Nvidia beats estimates" }),
       event({ id: "a", date: "2026-09-30", title: "Rust 1.90 released" }),
       event({ id: "c", date: "2026-09-20", title: "A very long headline that wraps onto a continuation line because it exceeds the column width of the code block" }),
     ];
-
     const text = renderTimelineText(events);
     const lines = text.split("\n");
     expect(lines[0]).toBe("Timeline · 3 events · 2026-09-20 → 2026-09-30");
@@ -407,13 +368,11 @@ describe("EventTimeline", () => {
     for (const entry of events) {
       expect(text.replace(/\s+/g, " ")).toContain(entry.title);
     }
-
     const html = renderTimelineHtml(text);
     expect(html.startsWith("<pre><code>")).toBe(true);
     expect(html.endsWith("</code></pre>")).toBe(true);
     expect(renderTimelineText([])).toBe("");
   });
-
   test("caps the delivered timeline and reports the hidden events", () => {
     const events = Array.from({ length: 45 }, (_, index) =>
       event({
@@ -422,13 +381,11 @@ describe("EventTimeline", () => {
         title: `Event ${index}`,
       }),
     );
-
     const text = renderTimelineText(events);
     expect(text).toContain("Timeline · 45 events");
     expect(text).toContain("… and 5 more");
   });
 });
-
 function event(overrides: Partial<TimelineEvent> & { id: string }): TimelineEvent {
   return {
     date: "2026-09-30",

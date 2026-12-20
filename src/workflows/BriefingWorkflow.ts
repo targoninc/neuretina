@@ -5,6 +5,7 @@ import { FinanceSearchTool } from "../agents/tools/FinanceSearchTool.ts";
 import { CodeModeTool } from "../agents/tools/CodeModeTool.ts";
 import type { AgentRunResult } from "../agents/Agent.ts";
 import type { LlmProvider, LlmUsage } from "../capabilities/llm/LlmProvider.ts";
+import type { EventBus } from "../core/events/EventBus.ts";
 import type { SearchProvider, SearchRecency } from "../capabilities/search/SearchProvider.ts";
 import type { DecisionModelRegistry } from "../capabilities/decision/DecisionModel.ts";
 import type { FinanceProvider } from "../capabilities/finance/FinanceProvider.ts";
@@ -12,7 +13,10 @@ import type { SpeechAudio, TextToSpeechProvider } from "../capabilities/tts/TtsP
 import type { DeliveryMessage, DeliveryRouter } from "../delivery/DeliveryService.ts";
 import {
   latestOutput,
+  type OutputRenderer,
   type StepContext,
+  type StepInputSpec,
+  type StepOutputSpec,
   type StepResult,
   type WorkflowDefinition,
   type WorkflowInputSpec,
@@ -27,7 +31,7 @@ import { isoDate } from "../core/dates.ts";
 import { errorMessage } from "../core/errors.ts";
 import { extractJson } from "../core/json.ts";
 import { languageName } from "../core/languages.ts";
-import { audioExtension } from "../core/media.ts";
+import { audioExtension, speechReadyDetail } from "../core/media.ts";
 import { stringField } from "../core/records.ts";
 import { reportDiffDetail, type StatusHub } from "../core/status/StatusHub.ts";
 import type { ArtifactStore } from "../domain/artifacts/ArtifactRepository.ts";
@@ -37,7 +41,7 @@ import {
   type ReportStore,
   type ReportWithAudio,
 } from "../domain/reports/ReportRepository.ts";
-import { buildReportMessage } from "../domain/reports/reportMessage.ts";
+import { buildReportMessage, storedReportMessage } from "../domain/reports/reportMessage.ts";
 import { DEFAULT_CONTEXT_ID } from "../domain/contexts/ContextRepository.ts";
 import type { EventStore, TimelineEvent } from "../domain/events/EventRepository.ts";
 import type { Topic, TopicStore } from "../domain/topics/TopicRepository.ts";
@@ -54,64 +58,43 @@ import {
 import { FollowupResearch } from "./FollowupResearch.ts";
 import { hasGenericSection, stripGenericSections } from "../domain/reports/reportRevision.ts";
 import { SourceUpgrades } from "./SourceUpgrades.ts";
-
+import { RECENCY_LABELS } from "../providers/search/searchSupport.ts";
 export { extractJson };
-
 export interface BriefingWorkflowInput {
   topics?: string[];
-  /**
-   * Topic ids selected by a user workflow; pins the briefing to those topics
-   * regardless of names. An empty array means "no topics" and skips the run.
-   */
   topicIds?: string[];
-  /** Generic input values keyed by input id (user workflows store their own). */
   inputs?: Record<string, unknown>;
-  /** Step id the run stops after; later steps never start. */
   stopAfter?: string;
   deliver?: boolean;
   generateAudio?: boolean;
 }
-
 export interface BriefingWorkflowDeps {
   topics: TopicStore;
-  /** Registered input kinds; context inputs resolve through them. */
   inputKinds: WorkflowInputRegistry;
   reports: ReportStore;
-  /** Generic artifact store, used for the timeline artifact. */
   artifacts: ArtifactStore;
-  /** Dated events extracted from reports. */
   events: EventStore;
   llm: LlmProvider;
   webSearch: SearchProvider;
-  /** All configured web providers; the researcher gets one search.<name> tool each. */
   searchProviders?: SearchProvider[];
   socialSearch: SearchProvider;
   finance: FinanceProvider;
-  /** All configured finance providers; the researcher gets one finance.<name> tool each. */
   financeProviders?: FinanceProvider[];
   tts: TextToSpeechProvider;
-  /** Routes step outputs through their assigned delivery channels. */
   delivery: DeliveryRouter;
-  /** Public app URL; delivered reports link back to their detail page. */
   appUrl?: string;
-  /** Local decision models (Laya) for event tagging; optional. */
   decisions?: DecisionModelRegistry;
-  /** Selected hosted decision-model connection; empty uses the local model. */
   decisionModel?: string;
-  /** Minimum decision-model confidence before its tag pick is used. */
   decisionConfidence?: number;
   statuses?: StatusHub;
   defaults: {
     recency: SearchRecency;
     resultsPerProvider: number;
-    /** Reputable-source allowlist for web search; empty disables the filter. */
     searchDomains: string[];
     language: string;
-    /** Model for the tag decision step; defaults to the provider's model. */
     eventTagModel?: string;
   };
 }
-
 export interface BriefingWorkflowOutput {
   skipped: boolean;
   reportId?: string;
@@ -119,15 +102,9 @@ export interface BriefingWorkflowOutput {
   sources: number;
   audioBytes?: number;
   deliveredChannels?: number;
-  /** Step the run stopped after, when one was configured. */
   stoppedAfter?: string;
   reason?: string;
 }
-
-/**
- * Legacy per-phase progress. New checkpoints are `PipelineState`; this shape
- * is still read so runs interrupted before the upgrade resume cleanly.
- */
 export interface BriefingProgress {
   research?: ResearchNotes;
   compiled?: Draft;
@@ -136,61 +113,41 @@ export interface BriefingProgress {
   reportId?: string;
   delivered?: boolean;
 }
-
-/** Everything the research phase produced; consumed by the compiler. */
 interface ResearchNotes {
   notes: string;
   sources: ReportSource[];
   queries: string[];
   missingTopics: string[];
 }
-
-/** The compiled report text and its spoken form. */
 interface Draft {
   markdown: string;
   narration: string;
 }
-
-/** The language and optional house style every written artifact follows. */
 interface WritingVoice {
   language: string;
-  /** Free-form style guidance; absent keeps the default briefing voice. */
   style?: string;
 }
-
-/** An earlier briefing the compiler dedupes the new report against. */
 interface PreviousBrief {
   date: string;
   markdown: string;
 }
-
-/** The topics the briefing covers; the first of a growing set of inputs. */
-const TOPICS_INPUT: WorkflowInputSpec = {
-  id: "topics",
-  kind: "topics",
-  title: "Topics",
-  required: true,
-  multiple: true,
-};
-
-/** The language everything the run writes is in. */
-const LANGUAGE_INPUT: WorkflowInputSpec = {
-  id: "language",
-  kind: "language",
-  title: "Language",
-  required: false,
-  multiple: false,
-};
-
-/** How the report should read: tone, framing and emphasis. */
-const STYLE_INPUT: WorkflowInputSpec = {
-  id: "style",
-  kind: "style",
-  title: "Style",
-  required: false,
-  multiple: false,
-};
-
+const workflowInput = (
+  id: string,
+  title: string,
+  multiple: boolean,
+): WorkflowInputSpec => ({ id, kind: id, title, required: id === "topics", multiple });
+const stepInput = (
+  kind: string,
+  title: string,
+  required: boolean,
+  description?: string,
+): StepInputSpec => ({ kind, title, required, ...(description ? { description } : {}) });
+const stepOutput = (
+  kind: string,
+  title: string,
+  guaranteed: boolean,
+  extra: { description?: string; deliver?: OutputRenderer } = {},
+): StepOutputSpec => ({ kind, title, guaranteed, ...extra });
 const RESEARCH_SYSTEM_PROMPT = `You are a meticulous research assistant. You get a list of topics the user cares about — the topics may overlap.
 
 You research by writing JavaScript through the run_code tool: one small async function per run that calls the search and finance functions listed in the tool description, then returns compact findings. Run independent calls in parallel with Promise.all — calls never throw: a failed one comes back with an "error" field and empty results, so continue with what succeeded and never let one flaky provider abort the program. Filter and merge inside the code, and return only what matters — never raw tool output.
@@ -217,7 +174,6 @@ Rules:
 Finish with a single JSON object and nothing else:
 {"found": true|false, "notes": "<compact notes with attributions, or an explanation of what you searched and why nothing relevant came back>", "missingTopics": ["<topics that produced no relevant material>"]}
 Set "found" to false when nothing relevant to any topic came back.`;
-
 const COMPILER_SYSTEM_PROMPT = `You are the editor of a neutral briefing. You receive research notes covering several topics (they may overlap) and compile ONE short, conversational report.
 
 Language:
@@ -276,16 +232,8 @@ Inline citations — every claim shows its source:
 
 Respond with a single JSON object:
 {"markdown": "<full report as markdown>"}`;
-
-/**
- * The briefing pipeline, described as a workflow definition. Each step is a
- * phase of the pipeline and owns its ports: sources of values it accepts and
- * outputs it produces. Channels are assigned to deliverable outputs (`report`
- * text, `audio` voice) and routed by the step pipeline.
- */
 export class BriefingWorkflow implements Workflow<BriefingWorkflowInput, BriefingWorkflowOutput> {
   readonly definition: WorkflowDefinition;
-
   constructor(private readonly deps: BriefingWorkflowDeps) {
     this.definition = {
       id: "briefing",
@@ -294,7 +242,11 @@ export class BriefingWorkflow implements Workflow<BriefingWorkflowInput, Briefin
         "Researches all configured topics (web + social), compiles a neutral report, generates audio and delivers it.",
       contextId: DEFAULT_CONTEXT_ID,
       triggers: [{ kind: "schedule" as const }, { kind: "manual" as const }],
-      inputs: [TOPICS_INPUT, LANGUAGE_INPUT, STYLE_INPUT],
+      inputs: [
+        workflowInput("topics", "Topics", true),
+        workflowInput("language", "Language", false),
+        workflowInput("style", "Style", false),
+      ],
       steps: [
         {
           id: "research",
@@ -303,14 +255,11 @@ export class BriefingWorkflow implements Workflow<BriefingWorkflowInput, Briefin
           title: "Research",
           description:
             "Searches the web, social media and finance data for the selected topics and keeps compact notes.",
-          inputs: [{ kind: "topics", title: "Topics", required: true }],
+          inputs: [stepInput("topics", "Topics", true)],
           outputs: [
-            {
-              kind: "research",
-              title: "Research notes",
+            stepOutput("research", "Research notes", false, {
               description: "Notes with attributions; absent when nothing relevant was found.",
-              guaranteed: false,
-            },
+            }),
           ],
           run: this.researchStep.bind(this),
         },
@@ -320,8 +269,8 @@ export class BriefingWorkflow implements Workflow<BriefingWorkflowInput, Briefin
           after: ["research"],
           title: "Compile report",
           description: "Turns the research notes into one short, neutral report grouped by topic.",
-          inputs: [{ kind: "research", title: "Research notes", required: true }],
-          outputs: [{ kind: "draft", title: "Draft", guaranteed: true }],
+          inputs: [stepInput("research", "Research notes", true)],
+          outputs: [stepOutput("draft", "Draft", true)],
           run: this.compileStep.bind(this),
         },
         {
@@ -332,22 +281,14 @@ export class BriefingWorkflow implements Workflow<BriefingWorkflowInput, Briefin
           description:
             "Plans follow-up questions from the draft and weaves the findings into its topic sections.",
           inputs: [
-            {
-              kind: "text",
-              title: "Text",
-              description: "Any text output so far (the compiled draft).",
-              required: true,
-            },
-            { kind: "research", title: "Research notes", required: false },
+            stepInput("text", "Text", true, "Any text output so far (the compiled draft)."),
+            stepInput("research", "Research notes", false),
           ],
           outputs: [
-            {
-              kind: "implications",
-              title: "Deepened report",
+            stepOutput("implications", "Deepened report", false, {
               description:
                 "The draft with follow-up findings woven into its topic sections; absent when nothing was added.",
-              guaranteed: false,
-            },
+            }),
           ],
           run: this.followupsStep.bind(this),
         },
@@ -358,12 +299,12 @@ export class BriefingWorkflow implements Workflow<BriefingWorkflowInput, Briefin
           title: "Upgrade sources",
           description: "Replaces secondary coverage with primary sources where possible.",
           inputs: [
-            { kind: "text", title: "Text", required: true },
-            { kind: "sources", title: "Sources", required: false },
+            stepInput("text", "Text", true),
+            stepInput("sources", "Sources", false),
           ],
           outputs: [
-            { kind: "draft", title: "Final draft", guaranteed: true },
-            { kind: "sources", title: "Sources", guaranteed: true },
+            stepOutput("draft", "Final draft", true),
+            stepOutput("sources", "Sources", true),
           ],
           run: this.sourcesStep.bind(this),
         },
@@ -374,17 +315,14 @@ export class BriefingWorkflow implements Workflow<BriefingWorkflowInput, Briefin
           title: "Write report",
           description: "Stores the compiled report as an artifact.",
           inputs: [
-            { kind: "text", title: "Text", required: true },
-            { kind: "sources", title: "Sources", required: true },
+            stepInput("text", "Text", true),
+            stepInput("sources", "Sources", true),
           ],
           outputs: [
-            {
-              kind: "report",
-              title: "Report",
+            stepOutput("report", "Report", true, {
               description: "The written report with source links.",
-              guaranteed: true,
               deliver: (value) => this.renderReport(value),
-            },
+            }),
           ],
           run: this.reportStep.bind(this),
         },
@@ -396,16 +334,13 @@ export class BriefingWorkflow implements Workflow<BriefingWorkflowInput, Briefin
           description:
             "Turns the report and its sources into dated events, deduplicating against the stored events.",
           inputs: [
-            { kind: "text", title: "Text", required: true },
-            { kind: "sources", title: "Sources", required: false },
+            stepInput("text", "Text", true),
+            stepInput("sources", "Sources", false),
           ],
           outputs: [
-            {
-              kind: "events",
-              title: "Events",
+            stepOutput("events", "Events", false, {
               description: "New or updated events; absent when extraction is off or fails.",
-              guaranteed: false,
-            },
+            }),
           ],
           run: this.eventsStep.bind(this),
         },
@@ -417,18 +352,15 @@ export class BriefingWorkflow implements Workflow<BriefingWorkflowInput, Briefin
           description:
             "Collects the related stored events and stores a timeline artifact next to the report.",
           inputs: [
-            { kind: "events", title: "Events", required: true },
-            { kind: "text", title: "Text", required: false },
+            stepInput("events", "Events", true),
+            stepInput("text", "Text", false),
           ],
           outputs: [
-            {
-              kind: "timeline",
-              title: "Timeline",
+            stepOutput("timeline", "Timeline", false, {
               description:
                 "The timeline artifact attached to the report, delivered as a monospace code block.",
-              guaranteed: false,
               deliver: (value) => this.renderTimeline(value),
-            },
+            }),
           ],
           run: this.timelineStep.bind(this),
         },
@@ -437,31 +369,21 @@ export class BriefingWorkflow implements Workflow<BriefingWorkflowInput, Briefin
           type: "tts",
           after: ["report"],
           title: "Generate voice",
-          description:
-            "Synthesizes any text output (the report here) into a voice message.",
+          description: "Synthesizes any text output (the report here) into a voice message.",
           inputs: [
-            {
-              kind: "text",
-              title: "Text",
-              description: "Any text derivative; its narration is spoken when present.",
-              required: true,
-            },
+            stepInput("text", "Text", true, "Any text derivative; its narration is spoken when present."),
           ],
           outputs: [
-            {
-              kind: "tts",
-              title: "Voice message",
+            stepOutput("tts", "Voice message", false, {
               description: "The spoken form of the text, with metadata about its source.",
-              guaranteed: false,
               deliver: (value) => this.renderTts(value),
-            },
+            }),
           ],
           run: this.audioStep.bind(this),
         },
       ],
     };
   }
-
   async run(
     input: BriefingWorkflowInput,
     context: WorkflowRunContext,
@@ -471,7 +393,6 @@ export class BriefingWorkflow implements Workflow<BriefingWorkflowInput, Briefin
     // A user workflow delegates its run here with its own id: reports, their
     // audio and the delivery belong to the workflow that was actually run.
     const workflowId = context.run?.workflow ?? this.definition.id;
-
     const workflowInputs = this.resolveInputs(input, contextId);
     const selectedTopics = (workflowInputs.topics as Topic[] | undefined) ?? [];
     if (selectedTopics.length === 0) {
@@ -480,14 +401,9 @@ export class BriefingWorkflow implements Workflow<BriefingWorkflowInput, Briefin
         stored.length > 0 && stored.every((topic) => topic.muted)
           ? "All topics are muted"
           : "No topics configured";
-      bus.publish(
-        "report.skipped",
-        { correlationId, reason },
-        { source: `workflow:${this.definition.id}`, correlationId },
-      );
+      this.emit(bus, correlationId, "report.skipped", { correlationId, reason });
       return { skipped: true, topics: [], sources: 0, reason };
     }
-
     const topicNames = selectedTopics.map((topic) => topic.name);
     const pipeline = new StepPipeline(this.definition);
     const outcome = await pipeline.run({
@@ -499,11 +415,9 @@ export class BriefingWorkflow implements Workflow<BriefingWorkflowInput, Briefin
       delivery: { workflow: workflowId, router: this.deps.delivery },
       ...(input.stopAfter ? { stopAfter: input.stopAfter } : {}),
     });
-
     if (outcome.halted !== undefined) {
       return outcome.halted as BriefingWorkflowOutput;
     }
-
     const reportId = reportReferenceOf(outcome.outputs);
     const report = reportId ? this.deps.reports.get(reportId) : undefined;
     // The pipeline stores timeline/audio/text as they finish; the report
@@ -522,11 +436,9 @@ export class BriefingWorkflow implements Workflow<BriefingWorkflowInput, Briefin
       ...(input.stopAfter ? { stoppedAfter: input.stopAfter } : {}),
     };
   }
-
-  /**
-   * Resolves a run's context inputs: the stored user-workflow values, with the
-   * legacy `topicIds` and topic-name run fields accepted as aliases.
-   */
+  private emit(bus: EventBus, correlationId: string, topic: string, payload: unknown): void {
+    bus.publish(topic, payload, { source: `workflow:${this.definition.id}`, correlationId });
+  }
   private resolveInputs(
     input: BriefingWorkflowInput,
     contextId: string,
@@ -539,35 +451,23 @@ export class BriefingWorkflow implements Workflow<BriefingWorkflowInput, Briefin
       contextId,
     });
   }
-
-  /** The language a run works in: its configured input, else the default. */
   private languageOf(ctx: StepContext): string {
     const value = ctx.inputs.language;
     return typeof value === "string" && value ? value : this.deps.defaults.language;
   }
-
-  /** Free-form style guidance, or undefined for the default briefing voice. */
   private styleOf(ctx: StepContext): string | undefined {
     const value = ctx.inputs.style;
     return typeof value === "string" && value.trim() ? value.trim() : undefined;
   }
-
-  /** The language and house style every written artifact follows. */
   private voiceOf(ctx: StepContext): WritingVoice {
     const style = this.styleOf(ctx);
     return { language: this.languageOf(ctx), ...(style ? { style } : {}) };
   }
-
-  /** Renders the report artifact as a text message for its assigned channels. */
   private renderReport(value: unknown): DeliveryMessage | undefined {
     const reference = textReference(value);
     if (!reference) return undefined;
     const report = this.deps.reports.get(reference);
-    const summary = buildReportMessage(report.markdown, report.sources, {
-      appUrl: this.deps.appUrl,
-      reportId: report.id,
-      shareToken: this.deps.reports.shareToken(report.id),
-    });
+    const summary = storedReportMessage(this.deps.reports, this.deps.appUrl, report);
     return {
       kinds: ["text"],
       reference: report.id,
@@ -577,8 +477,6 @@ export class BriefingWorkflow implements Workflow<BriefingWorkflowInput, Briefin
       narration: report.narration,
     };
   }
-
-  /** Renders the stored speech as a voice message for its assigned channels. */
   private renderTts(value: unknown): DeliveryMessage | undefined {
     const reference = textReference(value);
     if (!reference) return undefined;
@@ -594,11 +492,6 @@ export class BriefingWorkflow implements Workflow<BriefingWorkflowInput, Briefin
       audioMime: report.audioMime ?? "audio/ogg",
     };
   }
-
-  /**
-   * Renders the timeline artifact as a monospace code block for chat channels:
-   * aligned dates and times in plain text, `<pre><code>` for Matrix and email.
-   */
   private renderTimeline(value: unknown): DeliveryMessage | undefined {
     if (!value || typeof value !== "object") return undefined;
     const record = value as Record<string, unknown>;
@@ -613,7 +506,6 @@ export class BriefingWorkflow implements Workflow<BriefingWorkflowInput, Briefin
         )
       : [];
     if (!reportId || ids.length === 0) return undefined;
-
     const events = this.deps.events.list({ ids });
     if (events.length === 0) return undefined;
     const text = renderTimelineText(events);
@@ -625,24 +517,12 @@ export class BriefingWorkflow implements Workflow<BriefingWorkflowInput, Briefin
       html: renderTimelineHtml(text),
     };
   }
-
-  /**
-   * Researches all selected topics in one agent run. When nothing relevant
-   * turns up the pipeline halts: no report, no audio, just a plain notice to
-   * the channels assigned anywhere in the workflow.
-   */
   private async researchStep(ctx: StepContext): Promise<StepResult> {
     const { bus, logger, correlationId } = ctx.run;
     const contextId = ctx.run.contextId ?? DEFAULT_CONTEXT_ID;
     const topics = ctx.inputs.topics as Topic[];
     const topicNames = topics.map((topic) => topic.name);
-
-    bus.publish(
-      "report.research.started",
-      { correlationId, topics: topicNames },
-      { source: `workflow:${this.definition.id}`, correlationId },
-    );
-
+    this.emit(bus, correlationId, "report.research.started", { correlationId, topics: topicNames });
     // One research run covers all topics: the agent plans its own searches,
     // merges overlapping topics and can consult earlier reports.
     const language = this.languageOf(ctx);
@@ -652,7 +532,6 @@ export class BriefingWorkflow implements Workflow<BriefingWorkflowInput, Briefin
       `Researching ${topicNames.length} topic(s)`,
       { correlationId, detail: topicNames.join(", ") },
     );
-
     let result: AgentRunResult;
     try {
       result = await researchAgent.run(
@@ -670,10 +549,8 @@ export class BriefingWorkflow implements Workflow<BriefingWorkflowInput, Briefin
       researchSpan?.failed("Research failed");
       throw error;
     }
-
     researchSpan?.addCost(addAgentCost(ctx.run.cost, "Research", result));
     ctx.run.signal?.throwIfAborted();
-
     const outcome = parseResearchOutcome(result.text);
     // The agent can "succeed" with nothing usable (empty notes, step limit):
     // never compile or store a report out of that.
@@ -684,25 +561,19 @@ export class BriefingWorkflow implements Workflow<BriefingWorkflowInput, Briefin
     const missingTopics = outcome.missingTopics.filter((name) =>
       topicNames.some((topic) => topic.toLowerCase() === name.toLowerCase()),
     );
-
     researchSpan?.done(
       found
         ? `Research complete (${uniqueSources.length} source(s), ${queries.length} search(es))`
         : "Nothing relevant found",
     );
-
-    bus.publish(
-      "report.research.completed",
-      {
-        correlationId,
-        topics: topicNames,
-        sources: uniqueSources.length,
-        found,
-        queries,
-        missingTopics,
-      },
-      { source: `workflow:${this.definition.id}`, correlationId },
-    );
+    this.emit(bus, correlationId, "report.research.completed", {
+      correlationId,
+      topics: topicNames,
+      sources: uniqueSources.length,
+      found,
+      queries,
+      missingTopics,
+    });
     ctx.run.logger.info("research completed", {
       correlationId,
       sources: uniqueSources.length,
@@ -710,9 +581,7 @@ export class BriefingWorkflow implements Workflow<BriefingWorkflowInput, Briefin
       found,
       missingTopics,
     });
-
     if (!found) return this.noMaterialNotice(topicNames, queries, ctx);
-
     return {
       outputs: {
         research: {
@@ -722,8 +591,6 @@ export class BriefingWorkflow implements Workflow<BriefingWorkflowInput, Briefin
       },
     };
   }
-
-  /** Halts the pipeline with a plain notice instead of a report. */
   private noMaterialNotice(
     topicNames: string[],
     queries: string[],
@@ -732,14 +599,13 @@ export class BriefingWorkflow implements Workflow<BriefingWorkflowInput, Briefin
     const { bus, logger, correlationId } = ctx.run;
     const uniqueQueries = [...new Set(queries)].slice(0, 12);
     const reason = "No material found for the given topics";
-
-    bus.publish(
-      "report.skipped",
-      { correlationId, reason, topics: topicNames, queries: uniqueQueries },
-      { source: `workflow:${this.definition.id}`, correlationId },
-    );
+    this.emit(bus, correlationId, "report.skipped", {
+      correlationId,
+      reason,
+      topics: topicNames,
+      queries: uniqueQueries,
+    });
     logger.warn("no research material found", { topics: topicNames, queries: uniqueQueries });
-
     const notice = formatNoMaterialNotice(topicNames, uniqueQueries);
     const summary = buildReportMessage(notice, []);
     return {
@@ -753,11 +619,6 @@ export class BriefingWorkflow implements Workflow<BriefingWorkflowInput, Briefin
       },
     };
   }
-
-  /**
-   * The most recent briefings this workflow already delivered, newest first.
-   * The compiler drops stories that are already covered unless they moved on.
-   */
   private previousBriefs(contextId: string, workflowId: string): PreviousBrief[] {
     return this.deps.reports
       .list(REPORT_HISTORY_SCAN, contextId)
@@ -769,13 +630,11 @@ export class BriefingWorkflow implements Workflow<BriefingWorkflowInput, Briefin
       .filter((report) => report.markdown.length > 0)
       .slice(0, MAX_PREVIOUS_BRIEFS);
   }
-
   private async compileStep(ctx: StepContext): Promise<StepResult> {
     const research = inputValue(ctx, "research") as TextPortValue | undefined;
     if (!research) return { outputs: {} };
     const topicNames = topicNamesOf(ctx);
     const { correlationId } = ctx.run;
-
     const compileSpan = this.deps.statuses?.begin(`${correlationId}:compile`, "Compiling report", {
       correlationId,
     });
@@ -801,18 +660,11 @@ export class BriefingWorkflow implements Workflow<BriefingWorkflowInput, Briefin
       throw error;
     }
   }
-
-  /**
-   * Dispatches subagents to dig into implications and context the draft may
-   * be missing, then weaves what they found into the matching topic sections.
-   * A failed pass just leaves the draft as it is (step output stays empty).
-   */
   private async followupsStep(ctx: StepContext): Promise<StepResult> {
     const draft = inputValue(ctx, "text") as TextPortValue | undefined;
     if (!draft) return { outputs: {} };
     const research = inputValue(ctx, "research") as TextPortValue | undefined;
     const contextId = ctx.run.contextId ?? DEFAULT_CONTEXT_ID;
-
     const deeper = await this.researchFollowups(
       topicNamesOf(ctx),
       draft.text,
@@ -822,7 +674,6 @@ export class BriefingWorkflow implements Workflow<BriefingWorkflowInput, Briefin
       this.voiceOf(ctx),
     );
     if (!deeper) return { outputs: {} };
-
     return {
       outputs: {
         implications: {
@@ -833,16 +684,10 @@ export class BriefingWorkflow implements Workflow<BriefingWorkflowInput, Briefin
       },
     };
   }
-
-  /**
-   * Gives every claim a chance at a primary source — the official announcement
-   * instead of coverage about it. A failed pass keeps the draft as it is.
-   */
   private async sourcesStep(ctx: StepContext): Promise<StepResult> {
     const draft = inputValue(ctx, "text") as TextPortValue | undefined;
     if (!draft) return { outputs: {} };
     const sources = sourcesAfterResearch(ctx);
-
     const upgraded = await this.researchPrimarySources(
       topicNamesOf(ctx),
       draft.text,
@@ -851,7 +696,6 @@ export class BriefingWorkflow implements Workflow<BriefingWorkflowInput, Briefin
       this.voiceOf(ctx),
     );
     if (!upgraded) return { outputs: { draft, sources } };
-
     return {
       outputs: {
         draft: {
@@ -862,8 +706,6 @@ export class BriefingWorkflow implements Workflow<BriefingWorkflowInput, Briefin
       },
     };
   }
-
-  /** Stores the final draft and its sources as the report artifact. */
   private async reportStep(ctx: StepContext): Promise<StepResult> {
     const draft = inputValue(ctx, "text") as TextPortValue | undefined;
     if (!draft) return { outputs: {} };
@@ -872,7 +714,6 @@ export class BriefingWorkflow implements Workflow<BriefingWorkflowInput, Briefin
     const contextId = ctx.run.contextId ?? DEFAULT_CONTEXT_ID;
     const workflowId = ctx.run.run?.workflow ?? this.definition.id;
     const topicNames = topicNamesOf(ctx);
-
     const report = this.deps.reports.create({
       correlationId,
       workflow: workflowId,
@@ -882,52 +723,35 @@ export class BriefingWorkflow implements Workflow<BriefingWorkflowInput, Briefin
       narration: draft.narration ?? sanitizeNarration(stripMarkdown(draft.text)),
       sources,
     });
-
-    bus.publish(
-      "artifact.created",
-      {
-        artifactId: report.artifactId,
-        kind: "report",
-        workflow: workflowId,
-        correlationId,
-      },
-      { source: `workflow:${this.definition.id}`, correlationId },
-    );
-    bus.publish(
-      "report.generated",
-      {
-        correlationId,
-        reportId: report.id,
-        artifactId: report.artifactId,
-        topics: topicNames,
-        sources: sources.length,
-        characters: draft.text.length,
-      },
-      { source: `workflow:${this.definition.id}`, correlationId },
-    );
+    this.emit(bus, correlationId, "artifact.created", {
+      artifactId: report.artifactId,
+      kind: "report",
+      workflow: workflowId,
+      correlationId,
+    });
+    this.emit(bus, correlationId, "report.generated", {
+      correlationId,
+      reportId: report.id,
+      artifactId: report.artifactId,
+      topics: topicNames,
+      sources: sources.length,
+      characters: draft.text.length,
+    });
     ctx.run.logger.info("report generated", {
       correlationId,
       reportId: report.id,
       characters: draft.text.length,
     });
-
     return {
       outputs: {
         report: { text: report.markdown, narration: report.narration, reference: report.id },
       },
     };
   }
-
-  /**
-   * The event extraction action: reads the finished report and its sources,
-   * suggests dated events, reviews potential duplicates and upserts them.
-   * Failures are swallowed — a missing timeline must never lose the report.
-   */
   private async eventsStep(ctx: StepContext): Promise<StepResult> {
     const text = inputValue(ctx, "text") as TextPortValue | undefined;
     if (!text) return { outputs: {} };
     const { correlationId, logger } = ctx.run;
-
     const span = this.deps.statuses?.begin(`${correlationId}:events`, "Extracting events", {
       correlationId,
     });
@@ -980,19 +804,12 @@ export class BriefingWorkflow implements Workflow<BriefingWorkflowInput, Briefin
       return { outputs: {} };
     }
   }
-
-  /**
-   * The timeline action: picks the related stored events for the freshly
-   * extracted ones, renders them and stores a timeline artifact under the
-   * report (the report's metadata points at it).
-   */
   private async timelineStep(ctx: StepContext): Promise<StepResult> {
     const eventsOutput = ctx.outputs.get("events")?.events as { ids?: string[] } | undefined;
     const reportId = textReference(inputValue(ctx, "text"));
     if (!eventsOutput?.ids?.length || !reportId) return { outputs: {} };
     const { bus, correlationId, logger } = ctx.run;
     const workflowId = ctx.run.run?.workflow ?? this.definition.id;
-
     try {
       const report = this.deps.reports.get(reportId);
       const fresh = eventsOutput.ids
@@ -1005,7 +822,6 @@ export class BriefingWorkflow implements Workflow<BriefingWorkflowInput, Briefin
         })
         .filter((event): event is TimelineEvent => event !== undefined);
       if (fresh.length === 0) return { outputs: {} };
-
       const selected = selectTimelineEvents(fresh, this.deps.events.list({ limit: 500 }));
       const markdown = renderTimelineMarkdown(selected);
       const artifact = this.deps.artifacts.create({
@@ -1020,20 +836,14 @@ export class BriefingWorkflow implements Workflow<BriefingWorkflowInput, Briefin
         contextId: ctx.run.contextId ?? DEFAULT_CONTEXT_ID,
       });
       this.deps.reports.attach(reportId, artifact.id);
-
-      bus.publish(
-        "artifact.created",
-        {
-          artifactId: artifact.id,
-          kind: "timeline",
-          workflow: workflowId,
-          parentId: report.artifactId,
-          correlationId,
-        },
-        { source: `workflow:${this.definition.id}`, correlationId },
-      );
+      this.emit(bus, correlationId, "artifact.created", {
+        artifactId: artifact.id,
+        kind: "timeline",
+        workflow: workflowId,
+        parentId: report.artifactId,
+        correlationId,
+      });
       logger.info("timeline built", { artifactId: artifact.id, events: selected.length });
-
       return {
         outputs: {
           timeline: {
@@ -1054,13 +864,6 @@ export class BriefingWorkflow implements Workflow<BriefingWorkflowInput, Briefin
       return { outputs: {} };
     }
   }
-
-  /**
-   * The TTS action: synthesizes the spoken form of any text output (here the
-   * report). Speech failures are not fatal — the step produces no voice message
-   * and the text is delivered as is. The audio is stored next to the text it
-   * was spoken from, so the output can reference its source.
-   */
   private async audioStep(ctx: StepContext): Promise<StepResult> {
     if (ctx.options.generateAudio === false) return { outputs: {} };
     const text = inputValue(ctx, "text") as TextPortValue | undefined;
@@ -1068,11 +871,9 @@ export class BriefingWorkflow implements Workflow<BriefingWorkflowInput, Briefin
     // Without a stored artifact there is nowhere to keep the audio.
     const reference = text.reference;
     if (!reference) return { outputs: {} };
-
     const { bus, correlationId } = ctx.run;
     const workflowId = ctx.run.run?.workflow ?? this.definition.id;
     ctx.run.signal?.throwIfAborted();
-
     // A resumed run may already have stored audio; reuse it instead of
     // synthesizing (and paying for) the same speech twice. The stored report
     // also supplies the narration when the checkpoint only kept a reference.
@@ -1081,9 +882,7 @@ export class BriefingWorkflow implements Workflow<BriefingWorkflowInput, Briefin
       text.narration ??
       (text.text ? sanitizeNarration(stripMarkdown(text.text)) : stored.narration);
     if (!spoken) return { outputs: {} };
-
     let speech: SpeechAudio | undefined;
-
     if (stored.hasAudio && stored.audio) {
       speech = {
         data: stored.audio,
@@ -1098,11 +897,7 @@ export class BriefingWorkflow implements Workflow<BriefingWorkflowInput, Briefin
       try {
         speechSpan?.update("Waiting for the local TTS server");
         speech = await this.deps.tts.synthesize({ text: spoken });
-        speechSpan?.done(
-          `Speech ready (${Math.round(speech.data.byteLength / 1024)} KB${
-            speech.durationMs ? `, ${Math.round(speech.durationMs / 1000)}s` : ""
-          })`,
-        );
+        speechSpan?.done(speechReadyDetail(speech.data.byteLength, speech.durationMs));
       } catch (error) {
         speechSpan?.failed(
           `Speech generation failed — falling back to text (${errorMessage(error)})`,
@@ -1112,11 +907,8 @@ export class BriefingWorkflow implements Workflow<BriefingWorkflowInput, Briefin
         });
       }
     }
-
     if (!speech) return { outputs: {} };
-
     ctx.run.signal?.throwIfAborted();
-
     if (!stored.hasAudio) {
       const audioArtifactId = this.deps.reports.attachAudio(
         reference,
@@ -1124,34 +916,24 @@ export class BriefingWorkflow implements Workflow<BriefingWorkflowInput, Briefin
         speech.mimeType,
         speech.durationMs,
       );
-
-      bus.publish(
-        "artifact.created",
-        {
-          artifactId: audioArtifactId,
-          kind: "audio",
-          workflow: workflowId,
-          parentId: reference,
-          correlationId,
-        },
-        { source: `workflow:${this.definition.id}`, correlationId },
-      );
-      bus.publish(
-        "tts.synthesized",
-        {
-          correlationId,
-          reportId: reference,
-          artifactId: reference,
-          audioArtifactId,
-          characters: spoken.length,
-          bytes: speech.data.byteLength,
-          durationMs: speech.durationMs ?? 0,
-        },
-        { source: `workflow:${this.definition.id}`, correlationId },
-      );
+      this.emit(bus, correlationId, "artifact.created", {
+        artifactId: audioArtifactId,
+        kind: "audio",
+        workflow: workflowId,
+        parentId: reference,
+        correlationId,
+      });
+      this.emit(bus, correlationId, "tts.synthesized", {
+        correlationId,
+        reportId: reference,
+        artifactId: reference,
+        audioArtifactId,
+        characters: spoken.length,
+        bytes: speech.data.byteLength,
+        durationMs: speech.durationMs ?? 0,
+      });
       ctx.run.logger.info("speech synthesized", { bytes: speech.data.byteLength });
     }
-
     return {
       outputs: {
         tts: {
@@ -1165,7 +947,6 @@ export class BriefingWorkflow implements Workflow<BriefingWorkflowInput, Briefin
       },
     };
   }
-
   private createResearchAgent(contextId: string, language: string): Agent {
     // Code mode: the researcher writes one program that calls the real tools
     // inside a sandbox, so searches run in parallel and intermediate results
@@ -1182,7 +963,6 @@ export class BriefingWorkflow implements Workflow<BriefingWorkflowInput, Briefin
         ...finance.map((provider) => new FinanceSearchTool(provider)),
       ],
     });
-
     return new Agent({
       name: "researcher",
       description: "Plans and runs research across all topics",
@@ -1194,13 +974,6 @@ export class BriefingWorkflow implements Workflow<BriefingWorkflowInput, Briefin
       temperature: 0.2,
     });
   }
-
-  /**
-   * Plans follow-up questions from the first draft and dispatches one
-   * subagent per question (Wikipedia, reputable web search, social search,
-   * past reports), then folds the findings into the report's topic sections.
-   * Failures are swallowed so the draft survives.
-   */
   private async researchFollowups(
     topics: string[],
     draft: string,
@@ -1213,7 +986,6 @@ export class BriefingWorkflow implements Workflow<BriefingWorkflowInput, Briefin
     const span = context.statuses?.begin(`${correlationId}:followups`, "Digging deeper", {
       correlationId,
     });
-
     try {
       const researcher = new FollowupResearch({
         llm: this.deps.llm,
@@ -1230,19 +1002,16 @@ export class BriefingWorkflow implements Workflow<BriefingWorkflowInput, Briefin
           searchDomains: this.deps.defaults.searchDomains,
         },
       });
-
       const tasks = await researcher.plan({ topics, draft }, context, span?.id);
       if (tasks.length === 0) {
         span?.done("Nothing worth digging into");
         return undefined;
       }
-
       const findings = await researcher.research(tasks, context, span?.id);
       if (!findings.notes.trim()) {
         span?.done("Follow-ups found nothing new");
         return undefined;
       }
-
       const mergedSources = dedupeBy([...sources, ...findings.sources], (source) => source.url).slice(0, 80);
       const markdown = await researcher.integrateFindings(
         { topics, draft, findings, sources: mergedSources },
@@ -1253,7 +1022,6 @@ export class BriefingWorkflow implements Workflow<BriefingWorkflowInput, Briefin
         span?.done("Follow-ups did not change the report");
         return undefined;
       }
-
       span?.done(
         `Follow-ups woven into the report (${tasks.length} follow-up(s), ${mergedSources.length} source(s))`,
         reportDiffDetail(draft, markdown),
@@ -1267,7 +1035,6 @@ export class BriefingWorkflow implements Workflow<BriefingWorkflowInput, Briefin
       return undefined;
     }
   }
-
   private async researchPrimarySources(
     topics: string[],
     markdown: string,
@@ -1286,13 +1053,11 @@ export class BriefingWorkflow implements Workflow<BriefingWorkflowInput, Briefin
           language: voice.language,
         },
       });
-
       const outcome = await upgrades.run(
         { topics, markdown, sources, ...(voice.style ? { style: voice.style } : {}) },
         context,
       );
       if (!outcome) return undefined;
-
       context.logger.info("primary-source pass complete", {
         upgraded: outcome.upgraded,
         revised: outcome.markdown !== markdown,
@@ -1305,7 +1070,6 @@ export class BriefingWorkflow implements Workflow<BriefingWorkflowInput, Briefin
       return undefined;
     }
   }
-
   private async compile(
     research: { topics: string[]; notes: string; sources: ReportSource[] },
     context: WorkflowContext,
@@ -1313,7 +1077,6 @@ export class BriefingWorkflow implements Workflow<BriefingWorkflowInput, Briefin
     voice: WritingVoice,
   ): Promise<{ markdown: string; narration: string; usage: LlmUsage }> {
     let draft = await this.requestCompilation(research, context, previous, voice);
-
     // A model can still fall back to a catch-all "Implications" section. Give
     // it one targeted chance to fold that content into the topic sections.
     if (hasGenericSection(draft.markdown)) {
@@ -1332,10 +1095,8 @@ export class BriefingWorkflow implements Workflow<BriefingWorkflowInput, Briefin
         });
       }
     }
-
     const draftWords = wordCount(draft.markdown);
     if (draftWords <= HARD_WORD_CEILING) return draft;
-
     // Brevity is a hard requirement, not a suggestion: one compression pass
     // for over-long drafts before anything is spoken or delivered.
     context.logger.warn("report over word budget; compressing", { words: draftWords });
@@ -1354,7 +1115,6 @@ export class BriefingWorkflow implements Workflow<BriefingWorkflowInput, Briefin
     }
     return draft;
   }
-
   private async requestCompilation(
     research: { topics: string[]; notes: string; sources: ReportSource[] },
     context: WorkflowContext,
@@ -1382,7 +1142,6 @@ export class BriefingWorkflow implements Workflow<BriefingWorkflowInput, Briefin
           ...(previous.length > 0 ? { previousBriefings: previous } : {}),
           notes: research.notes,
         });
-
     const completion = await this.deps.llm.complete({
       messages: [
         { role: "system", content: COMPILER_SYSTEM_PROMPT },
@@ -1393,11 +1152,9 @@ export class BriefingWorkflow implements Workflow<BriefingWorkflowInput, Briefin
       sessionId: context.correlationId,
       signal: context.signal,
     });
-
     const parsed = extractJson<{ markdown?: unknown }>(completion.text);
     const markdown =
       typeof parsed?.markdown === "string" && parsed.markdown.trim() ? parsed.markdown.trim() : undefined;
-
     if (markdown) {
       // The spoken version is derived from the summary itself, so the audio
       // always matches the written report (models tend to drop details when
@@ -1408,11 +1165,9 @@ export class BriefingWorkflow implements Workflow<BriefingWorkflowInput, Briefin
         usage: completion.usage,
       };
     }
-
     // JSON without usable markdown means the compiler gave up: never store an
     // empty report. Fall back to raw text only for genuinely non-JSON output.
     if (parsed) throw new Error("Compiler returned an empty report");
-
     context.logger.warn("compiler returned non-JSON output, falling back to raw text");
     const raw = completion.text.trim();
     if (!raw) throw new Error("Compiler returned an empty report");
@@ -1423,8 +1178,6 @@ export class BriefingWorkflow implements Workflow<BriefingWorkflowInput, Briefin
     };
   }
 }
-
-/** Maps the legacy `topicIds` and topic-name run fields onto the topics input. */
 function topicAliases(
   input: BriefingWorkflowInput,
   contextId: string,
@@ -1442,59 +1195,38 @@ function topicAliases(
   }
   return {};
 }
-
 function topicNamesOf(ctx: StepContext): string[] {
   return ((ctx.inputs.topics as Topic[] | undefined) ?? []).map((topic) => topic.name);
 }
-
-/** Resolves a declared step input to the latest output that satisfies it. */
 function inputValue(ctx: StepContext, accepted: string): unknown {
   return latestOutput(ctx.outputs, accepted)?.value;
 }
-
-/** The stored artifact a text-derived value belongs to, if any. */
 function textReference(value: unknown): string | undefined {
   const reference = (value as { reference?: unknown } | undefined)?.reference;
   return typeof reference === "string" && reference ? reference : undefined;
 }
-
-/** Sources carried as metadata by a research or follow-up text value. */
 function sourcesOf(value: TextPortValue | undefined): ReportSource[] {
   const sources = value?.metadata?.sources;
   return Array.isArray(sources) ? (sources as ReportSource[]) : [];
 }
-
-/** The latest sources produced or carried by the text pipeline. */
 function sourcesAfterResearch(ctx: StepContext): ReportSource[] {
   const latest = sourcesOf(inputValue(ctx, "text") as TextPortValue | undefined);
   if (latest.length > 0) return latest;
   return sourcesOf(inputValue(ctx, "research") as TextPortValue | undefined);
 }
-
 function finalSources(ctx: StepContext): ReportSource[] {
   return (
     (ctx.outputs.get("sources")?.sources as ReportSource[] | undefined) ??
     sourcesAfterResearch(ctx)
   );
 }
-
-/**
- * Rebuilds the appended-section text of checkpoints written before findings
- * were integrated, so interrupted legacy runs resume with the report they had.
- */
 function legacyImplicationsText(draft: TextPortValue, section: string): TextPortValue {
   const text = `${draft.text.trimEnd()}\n\n## Implications\n\n${section.trim()}`;
   return { text, narration: sanitizeNarration(stripMarkdown(text)) };
 }
-
 function reportReferenceOf(outputs: Map<string, Record<string, unknown>>): string | undefined {
   return textReference(outputs.get("report")?.report);
 }
-
-/**
- * Translates a legacy `BriefingProgress` checkpoint into pipeline state so
- * runs that were interrupted before the upgrade resume without redoing work.
- */
 function migrateResume(resume: unknown): PipelineState | undefined {
   if (!resume || typeof resume !== "object") return undefined;
   if ("steps" in (resume as Record<string, unknown>)) {
@@ -1510,10 +1242,8 @@ function migrateResume(resume: unknown): PipelineState | undefined {
     }
     return state;
   }
-
   const progress = resume as BriefingProgress;
   const state: PipelineState = { steps: {}, delivered: {} };
-
   const researchValue = (research: ResearchNotes): TextPortValue => ({
     text: research.notes,
     metadata: {
@@ -1526,11 +1256,9 @@ function migrateResume(resume: unknown): PipelineState | undefined {
     text: draft.markdown,
     narration: draft.narration,
   });
-
   if (progress.research) state.steps.research = { research: researchValue(progress.research) };
   const compiledValue = progress.compiled ? draftValue(progress.compiled) : undefined;
   if (compiledValue) state.steps.compile = { draft: compiledValue };
-
   const withLegacyImplications =
     compiledValue && progress.implications
       ? {
@@ -1538,13 +1266,11 @@ function migrateResume(resume: unknown): PipelineState | undefined {
           metadata: { sources: progress.implications.sources },
         }
       : compiledValue;
-
   if (progress.implications !== undefined) {
     state.steps.followups = progress.implications
       ? { implications: withLegacyImplications }
       : {};
   }
-
   if (progress.upgraded !== undefined && compiledValue) {
     const draft = progress.upgraded
       ? {
@@ -1557,22 +1283,17 @@ function migrateResume(resume: unknown): PipelineState | undefined {
       sources: progress.upgraded ? progress.upgraded.sources : progressSources(progress),
     };
   }
-
   if (progress.reportId) state.steps.report = { report: { reference: progress.reportId } };
-
   if (progress.delivered) {
     state.steps.audio ??= {};
     state.delivered["report:report"] = true;
     state.delivered["audio:tts"] = true;
   }
-
   return state;
 }
-
 function progressSources(progress: BriefingProgress): ReportSource[] {
   return progress.implications?.sources ?? progress.research?.sources ?? [];
 }
-
 function addUsage(a: LlmUsage, b: LlmUsage): LlmUsage {
   return {
     ...(a.inputTokens !== undefined || b.inputTokens !== undefined
@@ -1586,22 +1307,14 @@ function addUsage(a: LlmUsage, b: LlmUsage): LlmUsage {
       : {}),
   };
 }
-
-/** Target length for the compiled report (title aside). */
 const WORD_BUDGET = 150;
-/** Drafts longer than this get one compression pass. */
 const HARD_WORD_CEILING = 170;
-/** Earlier briefings the compiler checks a new report against. */
 const MAX_PREVIOUS_BRIEFS = 3;
-/** Recent reports scanned to find this workflow's own earlier briefings. */
 const REPORT_HISTORY_SCAN = 30;
-
-
 function buildResearchPrompt(topics: Topic[], recency: string, language: string): string {
   const list = topics
     .map((topic) => (topic.description ? `- ${topic.name} (context: ${topic.description})` : `- ${topic.name}`))
     .join("\n");
-
   return [
     "Topics to cover (they may overlap — plan your searches accordingly):",
     list,
@@ -1610,25 +1323,9 @@ function buildResearchPrompt(topics: Topic[], recency: string, language: string)
     `Write your notes in ${languageName(language)}.`,
   ].join("\n");
 }
-
-const RECENCY_LABELS: Record<string, string> = {
-  hour: "hour",
-  day: "day",
-  "3days": "3 days",
-  week: "week",
-  month: "month",
-  year: "year",
-};
-
 function recencyLabel(recency: string): string {
-  return RECENCY_LABELS[recency] ?? recency;
+  return RECENCY_LABELS[recency as SearchRecency] ?? recency;
 }
-
-/**
- * The research agent finishes with `{"found": boolean, "notes": "…",
- * "missingTopics": […]}`. Falls back to treating the raw text as notes when
- * the model ignores the format.
- */
 export function parseResearchOutcome(text: string): {
   found: boolean;
   notes: string;
@@ -1641,7 +1338,6 @@ export function parseResearchOutcome(text: string): {
       missingTopics: [],
     };
   }
-
   const parsed = extractJson<{ found?: unknown; notes?: unknown; missingTopics?: unknown }>(text);
   if (parsed && typeof parsed.found === "boolean") {
     // An explicit empty notes field stays empty (and is treated as nothing
@@ -1657,7 +1353,6 @@ export function parseResearchOutcome(text: string): {
   }
   return { found: true, notes: text.trim(), missingTopics: [] };
 }
-
 export function formatNoMaterialNotice(topics: string[], queries: string[]): string {  const lines: string[] = [
     "No report today: the research found nothing usable for the configured topic(s).",
     "",
@@ -1666,17 +1361,14 @@ export function formatNoMaterialNotice(topics: string[], queries: string[]): str
     "",
     "Searched: web search, finance data and Bluesky social, latest results first.",
   ];
-
   if (queries.length > 0) {
     lines.push(`Queries tried: ${queries.map((query) => `"${query}"`).join(" · ")}`);
   } else {
     lines.push("Queries tried: (the research agent did not run any searches)");
   }
-
   lines.push("", "No summary or audio was generated.");
   return lines.join("\n");
 }
-
 export function stripMarkdown(text: string): string {
   return text
     .replace(/```[\s\S]*?```/g, " ")
@@ -1689,39 +1381,25 @@ export function stripMarkdown(text: string): string {
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 }
-
-/**
- * Makes text safe for speech synthesis: no URLs, no source lists, no citation
- * markers, and symbols that a TTS model would mispronounce. Belt-and-braces —
- * the prompt asks for speakable text too, but the TTS input must never carry
- * sources or mechanical shorthand.
- */
 export function sanitizeNarration(text: string): string {
   let result = text;
-
   // Drop a trailing source-list block, whether it starts a new line or is
   // glued to the last sentence ("… debated. Sources: 1. …"). The inline form
   // only counts when a list actually follows, so ordinary prose is kept.
   result = result.split(/\n\s*(?:sources?|source list|quellen|referenzen)\s*[::]/i)[0] ?? result;
   result =
     result.split(/\s+(?:sources?|quellen)\s*[::]\s*(?=\d+[.)]|https?:|www\.)/i)[0] ?? result;
-
   // Remove URLs and bare www links.
   result = result.replace(/https?:\/\/\S+/gi, "");
   result = result.replace(/www\.\S+/gi, "");
-
   // Remove numbered citation markers like [1] or [12].
   result = result.replace(/\[\d+\]/g, "");
-
   // Speakable forms for symbols a TTS model handles awkwardly.
   result = result.replace(/%/g, " percent");
   result = result.replace(/\s*&\s*/g, " and ");
-
   return result
     .replace(/[ \t]+/g, " ")
     .replace(/\s+([.,;:!?])/g, "$1")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 }
-
-

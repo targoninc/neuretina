@@ -1,18 +1,12 @@
-<script lang="ts">
-  import type { TimelineLabelEntry } from "../lib/timeline";
-
+<script lang="ts">  import type { TimelineLabelEntry } from "../lib/timeline";
   interface Props {
     entries: TimelineLabelEntry[];
-    /** Layout the labels belong to; drives their positioning. */
     variant: "horizontal" | "vertical";
-    /** Entry whose popover is currently open. */
     activeKey?: string;
-    /** Id of the shared popover, for `aria-describedby`. */
     popoverId: string;
     onopen: (event: MouseEvent | FocusEvent, entry: TimelineLabelEntry) => void;
     onclose: () => void;
   }
-
   let { entries, variant, activeKey, popoverId, onopen, onclose }: Props = $props();
 </script>
 
@@ -34,26 +28,13 @@
 </span>
 
 <style>
-  .labels {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: var(--space-small);
-  }
+  .labels { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-small); }
 
   /* Below a horizontal marker, in a fixed-width column. */
-  .labels.horizontal {
-    position: absolute;
-    top: 0.55rem;
-    width: var(--label-width);
-  }
+  .labels.horizontal { position: absolute; top: 0.55rem; width: var(--label-width); }
 
   /* Right of a vertical day tick. */
-  .labels.vertical {
-    flex: 1 1 auto;
-    min-width: 0;
-    padding-left: 1.15rem;
-  }
+  .labels.vertical { flex: 1 1 auto; min-width: 0; padding-left: 1.15rem; }
 
   .timeline-anchor {
     display: block;
@@ -73,19 +54,9 @@
     cursor: help;
   }
 
-  .timeline-anchor.more {
-    color: var(--m3c-on-surface-variant);
-  }
+  .timeline-anchor.more { color: var(--m3c-on-surface-variant); }
 
-  .timeline-anchor:hover {
-    text-decoration: underline dotted;
-    text-decoration-color: var(--m3c-primary);
-    text-underline-offset: 0.22em;
-  }
+  .timeline-anchor:hover { text-decoration: underline dotted; text-decoration-color: var(--m3c-primary); text-underline-offset: 0.22em; }
 
-  .timeline-anchor:focus-visible {
-    outline: 2px solid var(--m3c-primary);
-    outline-offset: 2px;
-    border-radius: 2px;
-  }
+  .timeline-anchor:focus-visible { outline: 2px solid var(--m3c-primary); outline-offset: 2px; border-radius: 2px; }
 </style>

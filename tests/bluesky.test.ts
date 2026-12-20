@@ -1,18 +1,14 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { BlueskySearchProvider } from "../src/providers/search/BlueskySearchProvider.ts";
-
 const fetchSpy = spyOn(globalThis, "fetch");
-
 function mockFetch(
   implementation: (input: string | URL | Request, init?: RequestInit) => Promise<Response>,
 ): void {
   fetchSpy.mockImplementation(implementation as unknown as typeof fetch);
 }
-
 afterEach(() => {
   fetchSpy.mockReset();
 });
-
 const post = {
   uri: "at://did:plc:abc/app.bsky.feed.post/rkey1",
   cid: "cid1",
@@ -22,7 +18,6 @@ const post = {
   repostCount: 3,
   replyCount: 1,
 };
-
 describe("BlueskySearchProvider", () => {
   test("searches the public AppView when no credentials are configured", async () => {
     let calledUrl = "";
@@ -30,14 +25,11 @@ describe("BlueskySearchProvider", () => {
       calledUrl = String(input);
       return Response.json({ posts: [post] });
     });
-
     const provider = new BlueskySearchProvider({
       pdsUrl: "https://bsky.social",
       publicUrl: "https://public.api.bsky.app",
     });
-
     const response = await provider.search({ query: "local-first", limit: 5, recency: "day" });
-
     expect(calledUrl).toContain("https://public.api.bsky.app/xrpc/app.bsky.feed.searchPosts");
     expect(calledUrl).toContain("q=local-first");
     expect(calledUrl).toContain("sort=latest");
@@ -46,7 +38,6 @@ describe("BlueskySearchProvider", () => {
     expect(response.results[0]?.source).toBe("bsky.app");
     expect(response.results[0]?.meta?.engagement).toEqual({ likes: 12, reposts: 3, replies: 1 });
   });
-
   test("extracts image and video media from post embeds", async () => {
     const imagePost = {
       ...post,
@@ -76,16 +67,12 @@ describe("BlueskySearchProvider", () => {
         },
       },
     };
-
     mockFetch(async () => Response.json({ posts: [imagePost, videoPost] }));
-
     const provider = new BlueskySearchProvider({
       pdsUrl: "https://bsky.social",
       publicUrl: "https://public.api.bsky.app",
     });
-
     const response = await provider.search({ query: "x" });
-
     expect(response.results[0]?.media).toEqual([
       {
         type: "image",
@@ -106,13 +93,11 @@ describe("BlueskySearchProvider", () => {
       },
     ]);
   });
-
   test("retries transient PDS failures and falls back to the public AppView", async () => {
     const calls: string[] = [];
     mockFetch(async (input) => {
       const url = String(input);
       calls.push(url);
-
       if (url.endsWith("/xrpc/com.atproto.server.createSession")) {
         return Response.json({ accessJwt: "jwt", refreshJwt: "r", handle: "b", did: "d" });
       }
@@ -124,16 +109,13 @@ describe("BlueskySearchProvider", () => {
       }
       return new Response("not found", { status: 404 });
     });
-
     const provider = new BlueskySearchProvider({
       identifier: "b",
       appPassword: "p",
       pdsUrl: "https://bsky.social",
       publicUrl: "https://public.api.bsky.app",
     });
-
     const response = await provider.search({ query: "x" });
-
     expect(response.results).toHaveLength(1);
     // One attempt plus two retries on the PDS, then the AppView fallback.
     expect(
@@ -145,46 +127,37 @@ describe("BlueskySearchProvider", () => {
       ),
     ).toBe(true);
   });
-
   test("maps 3days to a three-day window and passes the language", async () => {
     let calledUrl = "";
     mockFetch(async (input) => {
       calledUrl = String(input);
       return Response.json({ posts: [post] });
     });
-
     const provider = new BlueskySearchProvider({
       pdsUrl: "https://bsky.social",
       publicUrl: "https://public.api.bsky.app",
     });
-
     await provider.search({ query: "x", recency: "3days", language: "en" });
-
     const params = new URL(calledUrl).searchParams;
     const ageMs = Date.now() - new Date(params.get("since") ?? 0).getTime();
     expect(ageMs).toBeGreaterThan(2.9 * 24 * 60 * 60 * 1000);
     expect(ageMs).toBeLessThan(3.1 * 24 * 60 * 60 * 1000);
     expect(params.get("lang")).toBe("en");
   });
-
   test("explains the 403 when public search is blocked", async () => {
     mockFetch(async () => new Response("forbidden", { status: 403 }));
-
     const provider = new BlueskySearchProvider({
       pdsUrl: "https://bsky.social",
       publicUrl: "https://public.api.bsky.app",
     });
-
     await expect(provider.search({ query: "x" })).rejects.toThrow(/BLUESKY_IDENTIFIER/);
   });
-
   test("creates a session and searches through the user's PDS when configured", async () => {
     const calls: Array<{ url: string; auth?: string }> = [];
     mockFetch(async (input, init) => {
       const url = String(input);
       const headers = new Headers(init?.headers);
       calls.push({ url, auth: headers.get("authorization") ?? undefined });
-
       if (url.endsWith("/xrpc/com.atproto.server.createSession")) {
         return Response.json({ accessJwt: "jwt-1", refreshJwt: "refresh-1", handle: "bot.test", did: "did:plc:bot" });
       }
@@ -193,22 +166,18 @@ describe("BlueskySearchProvider", () => {
       }
       return new Response("not found", { status: 404 });
     });
-
     const provider = new BlueskySearchProvider({
       identifier: "bot.test",
       appPassword: "app-password",
       pdsUrl: "https://bsky.social",
       publicUrl: "https://public.api.bsky.app",
     });
-
     const response = await provider.search({ query: "ai" });
-
     expect(calls[0]?.url).toContain("createSession");
     expect(calls[1]?.url).toContain("https://bsky.social/xrpc/app.bsky.feed.searchPosts");
     expect(calls[1]?.auth).toBe("Bearer jwt-1");
     expect(response.results).toHaveLength(1);
   });
-
   test("refreshes the session once on 401 and retries", async () => {
     let searchAttempts = 0;
     mockFetch(async (input) => {
@@ -226,25 +195,21 @@ describe("BlueskySearchProvider", () => {
       }
       return new Response("not found", { status: 404 });
     });
-
     const provider = new BlueskySearchProvider({
       identifier: "b",
       appPassword: "p",
       pdsUrl: "https://bsky.social",
       publicUrl: "https://public.api.bsky.app",
     });
-
     const response = await provider.search({ query: "x" });
     expect(searchAttempts).toBe(2);
     expect(response.results).toHaveLength(1);
   });
-
   test("discovers the PDS from the account's DID document when no pdsUrl is set", async () => {
     const calls: string[] = [];
     mockFetch(async (input) => {
       const url = String(input);
       calls.push(url);
-
       if (url.includes("/xrpc/com.atproto.identity.resolveHandle")) {
         return Response.json({ did: "did:plc:abc" });
       }
@@ -267,15 +232,12 @@ describe("BlueskySearchProvider", () => {
       }
       return new Response("not found", { status: 404 });
     });
-
     const provider = new BlueskySearchProvider({
       identifier: "bot.test",
       appPassword: "pw",
       publicUrl: "https://public.api.bsky.app",
     });
-
     const response = await provider.search({ query: "x" });
-
     expect(calls[0]).toContain("resolveHandle");
     expect(calls).toContain("https://plc.directory/did:plc:abc");
     expect(

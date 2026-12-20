@@ -1,5 +1,4 @@
-<script lang="ts">
-  import {
+<script lang="ts">  import {
     JsonView,
     collapseAllNested,
     darkStyles,
@@ -14,27 +13,22 @@
   } from "../lib/statusDetail";
   import { highlightCode } from "../lib/statusHighlight";
   import ReportDiff from "./ReportDiff.svelte";
-
   interface Props {
     detail?: string;
     status: StatusState;
   }
-
   let { detail, status }: Props = $props();
-
   // Running calls stay open so the code/IO can be watched live; finished ones
   // collapse by default, and an explicit toggle wins from then on.
   let userOpen = $state<boolean | null>(null);
   const open = $derived(userOpen ?? status !== "done");
-
   const parsed = $derived(parseToolDetail(detail));
   const revision = $derived(reportRevision(parsed));
-
-  /** Objects and arrays get the collapsible tree; scalars stay plain text. */
+  const code = $derived(parsed?.input !== undefined ? codeOf(parsed.input) : null);
+  const rest = $derived(code !== null && parsed?.input !== undefined ? restOfInput(parsed.input) : {});
   function isJsonContainer(value: unknown): value is Record<string, unknown> | unknown[] {
     return typeof value === "object" && value !== null;
   }
-
   // Keep every viewer slot from darkStyles but drop its container class, so
   // the M3 surface and the `--sjv-*` variables on `.json` theme the tree.
   const jsonStyles = { ...darkStyles, container: "" };
@@ -51,15 +45,15 @@
           <ReportDiff before={revision.before} after={revision.after} />
         </div>
       {:else if parsed.input !== undefined}
-        {#if codeOf(parsed.input) !== null}
+        {#if code !== null}
           <div class="section">
             <span class="label">code</span>
-            <pre class="code">{@html highlightCode(codeOf(parsed.input) ?? "")}</pre>
+            <pre class="code">{@html highlightCode(code)}</pre>
           </div>
-          {#if Object.keys(restOfInput(parsed.input)).length > 0}
+          {#if Object.keys(rest).length > 0}
             <div class="section">
               <span class="label">Input</span>
-              {@render jsonBlock(restOfInput(parsed.input))}
+              {@render jsonBlock(rest)}
             </div>
           {/if}
         {:else}
@@ -112,12 +106,7 @@
 {/snippet}
 
 <style>
-  .io {
-    border: 1px solid var(--m3c-outline-variant);
-    border-radius: var(--m3-shape-small);
-    background-color: var(--m3c-surface-container-lowest);
-    overflow: hidden;
-  }
+  .io { border: 1px solid var(--m3c-outline-variant); border-radius: var(--m3-shape-small); background-color: var(--m3c-surface-container-lowest); overflow: hidden; }
 
   .io-summary {
     display: flex;
@@ -135,21 +124,11 @@
     user-select: none;
   }
 
-  .io-summary:hover {
-    background-color: var(--m3c-surface-container-high);
-  }
+  .io-summary:hover { background-color: var(--m3c-surface-container-high); }
 
-  .section {
-    padding: 0 var(--space-medium) var(--space-small);
-  }
+  .section { padding: 0 var(--space-medium) var(--space-small); }
 
-  .label {
-    display: block;
-    margin-bottom: 2px;
-    color: var(--m3c-on-surface-variant);
-    font-size: var(--font-medium);
-    font-weight: 600;
-  }
+  .label { display: block; margin-bottom: 2px; color: var(--m3c-on-surface-variant); font-size: var(--font-medium); font-weight: 600; }
 
   pre {
     margin: 0;
@@ -164,11 +143,7 @@
     overflow-wrap: anywhere;
   }
 
-  pre.code {
-    background-color: var(--m3c-surface-container-highest);
-    white-space: pre;
-    overflow-wrap: normal;
-  }
+  pre.code { background-color: var(--m3c-surface-container-highest); white-space: pre; overflow-wrap: normal; }
 
   /* Collapsible JSON tree, themed with the M3 surface and token colors. */
   .json {
@@ -190,7 +165,5 @@
     --sjv-expander: var(--m3c-on-surface-variant);
   }
 
-  pre.error {
-    color: var(--m3c-error);
-  }
+  pre.error { color: var(--m3c-error); }
 </style>

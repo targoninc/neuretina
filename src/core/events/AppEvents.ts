@@ -15,18 +15,15 @@ export interface AppEvents {
   };
   "system.startup.announced": { channel: string; eventId: string };
   "system.startup.announce_failed": { error: string };
-
   "topic.created": { id: string; name: string; description?: string; muted?: boolean };
   "topic.updated": { id: string; name: string; description?: string; muted?: boolean };
   "topic.deleted": { id: string; name: string };
-
   "job.created": { id: string; name: string; cron: string; workflow: string };
   "job.updated": { id: string; name: string };
   "job.deleted": { id: string; name: string };
   "job.started": { id: string; name: string; workflow: string; trigger: "schedule" | "manual" };
   "job.finished": { id: string; name: string; workflow: string; durationMs: number };
   "job.failed": { id: string; name: string; workflow: string; error: string };
-
   "workflow.started": {
     workflow: string;
     correlationId: string;
@@ -41,7 +38,6 @@ export interface AppEvents {
     trigger?: "schedule" | "matrix" | "manual";
     durationMs: number;
     output: unknown;
-    /** Provider cost report for the run, when anything metered was used. */
     cost?: unknown;
   };
   "workflow.failed": {
@@ -50,7 +46,6 @@ export interface AppEvents {
     contextId?: string;
     trigger?: "schedule" | "matrix" | "manual";
     error: string;
-    /** Provider cost report for the run, when anything metered was used. */
     cost?: unknown;
   };
   "workflow.cancelled": {
@@ -62,14 +57,12 @@ export interface AppEvents {
   "workflow.deleted": {
     workflow: string;
     correlationId: string;
-    /** Number of artifacts removed along with the run, if requested. */
     artifacts: number;
   };
   "workflow.user.changed": {
     action: "create" | "update" | "delete";
     workflowId: string;
   };
-
   "agent.started": { agent: string; correlationId: string; input: string };
   "agent.tool.invoked": {
     agent: string;
@@ -91,11 +84,9 @@ export interface AppEvents {
     steps: number;
     durationMs: number;
     output: string;
-    /** Token/cost usage summed across the agent's LLM completions. */
     usage?: { inputTokens?: number; outputTokens?: number; costUsd?: number };
   };
   "agent.failed": { agent: string; correlationId: string; error: string };
-
   "artifact.created": {
     artifactId: string;
     kind: string;
@@ -104,7 +95,6 @@ export interface AppEvents {
     correlationId?: string;
   };
   "artifact.deleted": { artifactId: string; kind: string };
-
   "report.research.started": { correlationId: string; topics: string[] };
   "report.research.completed": {
     correlationId: string;
@@ -129,7 +119,6 @@ export interface AppEvents {
     queries?: string[];
   };
   "report.deleted": { correlationId: string; reportId: string };
-
   "tts.synthesized": {
     correlationId: string;
     reportId: string;
@@ -150,10 +139,7 @@ export interface AppEvents {
     channel: string;
     eventId: string;
   };
-
   "settings.updated": { key: string; action: "set" | "cleared" };
-
-  /** A portable data bundle was imported into this account. */
   "data.imported": {
     topics: number;
     deliveryChannels: number;
@@ -162,15 +148,10 @@ export interface AppEvents {
     jobs: number;
     settings: number;
   };
-
-  /** Authentication activity; payloads never carry credentials. */
   "auth.login": { method: string; subject: string };
   "auth.login.failed": { method: string };
   "auth.logout": { method: string; subject: string };
-
-  /** Any channel/attachment change; consumers refetch the delivery state. */
   "delivery.updated": { action: "create" | "update" | "delete" | "attach" | "detach" };
-  /** One delivery attempt through a channel, from recording to settlement. */
   "delivery.status": {
     reportId: string;
     runId?: string;
@@ -180,13 +161,10 @@ export interface AppEvents {
     eventId?: string;
     error?: string;
   };
-
   "message.received": { type: string; correlationId: string; payload: unknown };
   "command.completed": { type: string; correlationId: string; result: unknown };
   "command.failed": { type: string; correlationId: string; error: string };
-
   "hook.received": { channel: string; event: string };
-
   "chat.command.received": { channel: string; sender: string; command: string; args: string };
   "chat.command.handled": { channel: string; command: string; reply: string };
   "chat.command.failed": { channel: string; command: string; error: string };

@@ -2,13 +2,8 @@
 @import "m3-svelte/etc/recommended-styles.css";
 @import "@fontsource-variable/google-sans-flex/opsz.css";
 
-/*
- * Density function used throughout M3 Svelte components
- * (heights, paddings). Tune with `--density` (e.g. -1 … 1).
- */
-@function --m3-density(--size) {
-  result: calc(var(--size) + (var(--density) * 0.25rem));
-}
+/* Density function used throughout M3 Svelte components (heights, paddings). Tune with `--density` (e.g. -1 … 1). */
+@function --m3-density(--size) { result: calc(var(--size) + (var(--density) * 0.25rem)); }
 
 /*
  * Material 3 theme, light + dark.
@@ -130,226 +125,106 @@
   }
 }
 
-:root {
-  @apply --m3-body-large;
-  background-color: var(--m3c-surface);
-  color: var(--m3c-on-surface);
-}
+:root { @apply --m3-body-large; background-color: var(--m3c-surface); color: var(--m3c-on-surface); }
 
-body {
-  margin: 0;
-  min-height: 100dvh;
-}
+body { margin: 0; min-height: 100dvh; }
 
-h2 {
-  @apply --m3-title-large;
-  margin: 0;
-}
+h2 { @apply --m3-title-large; margin: 0; }
 
-h3 {
-  @apply --m3-title-medium;
-  margin: 0;
-}
+h3 { @apply --m3-title-medium; margin: 0; }
 
-.muted {
-  color: var(--m3c-on-surface-variant);
-}
+.muted { color: var(--m3c-on-surface-variant); }
+
+/* Settings/connection/channel rows: description on the left, controls right. */
+.setting-row { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-large); padding: var(--space-medium) 0; }
+
+.setting-row > .info { display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto; }
+
+.setting-row .name { @apply --m3-body-large; display: flex; align-items: center; gap: var(--space-small); }
+
+.setting-row .desc { @apply --m3-body-small; margin: 0; }
+
+.setting-row > .control { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: var(--space-small); flex: 0 0 auto; }
+
+.form-stack { display: flex; flex-direction: column; gap: var(--space-large); }
+
+.type-row { display: flex; align-items: center; gap: var(--space-small); }
+
+.buttons { display: flex; align-items: center; gap: var(--space-small); }
+
+.entry.muted, .entry.disabled { opacity: 0.65; }
+
+.count-badge { padding: 0 var(--space-small); border-radius: var(--m3-shape-full); background-color: var(--m3c-surface-container-highest); color: var(--m3c-on-surface-variant); font-size: var(--font-small); line-height: 1.5; }
 
 /* Shared layout helpers; component styling comes from M3 Svelte. */
-.stack {
-  display: flex;
-  flex-direction: column;
-  gap: 1.25rem;
-}
+.stack { display: flex; flex-direction: column; gap: 1.25rem; }
 
 /* Selectable rows in every list pane. */
-.entry {
-  box-sizing: border-box;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  width: 100%;
-  border-radius: var(--m3-shape-medium);
-  transition: background-color 150ms;
-}
+.entry { box-sizing: border-box; display: grid; grid-template-columns: minmax(0, 1fr); width: 100%; border-radius: var(--m3-shape-medium); transition: background-color 150ms; }
 
-.entry.selected {
-  background-color: var(--m3c-secondary-container);
-  color: var(--m3c-on-secondary-container);
-}
+.entry.selected { background-color: var(--m3c-secondary-container); color: var(--m3c-on-secondary-container); }
 
 /* Switch + label rows (list toggles, detail facts). */
-.inline-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
-  color: var(--m3c-on-surface-variant);
-  font-size: var(--font-medium);
-  cursor: pointer;
-  user-select: none;
-}
+.inline-toggle { display: inline-flex; align-items: center; gap: 0.4rem; color: var(--m3c-on-surface-variant); font-size: var(--font-medium); cursor: pointer; user-select: none; }
 
-.inline-toggle .toggle-label {
-  line-height: 1;
-}
+.inline-toggle .toggle-label { line-height: 1; }
 
 /* Filters at the top of a list pane. */
-.filters {
-  padding: 0.25rem 0.25rem 0.6rem;
-}
+.filters { padding: 0.25rem 0.25rem 0.6rem; }
 
 /* Inline add form at the top of a list pane. */
-.add-form {
-  display: flex;
-  flex-direction: column;
-  gap: 0.6rem;
-  padding: 0.25rem 0.25rem 0.75rem;
-  border-bottom: 1px solid var(--m3c-outline-variant);
-  margin-bottom: 0.5rem;
-}
+.add-form { display: flex; flex-direction: column; gap: 0.6rem; padding: 0.25rem 0.25rem 0.75rem; border-bottom: 1px solid var(--m3c-outline-variant); margin-bottom: 0.5rem; }
 
 /* Edit form in a detail pane. */
-.detail-form {
-  display: flex;
-  flex-direction: column;
-  gap: 0.9rem;
-  max-width: 36rem;
-}
+.detail-form { display: flex; flex-direction: column; gap: 0.9rem; max-width: 36rem; }
 
 /* Label/value rows in a detail pane. */
-.facts {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-  max-width: 36rem;
-}
+.facts { display: flex; flex-direction: column; gap: 0.5rem; max-width: 36rem; }
 
-.fact {
-  display: flex;
-  align-items: baseline;
-  gap: 0.75rem;
-  font-size: var(--font-medium);
-}
+.fact { display: flex; align-items: baseline; gap: 0.75rem; font-size: var(--font-medium); }
 
-.fact .label {
-  min-width: 5.5rem;
-  color: var(--m3c-on-surface-variant);
-  font-size: var(--font-medium);
-}
+.fact .label { min-width: 5.5rem; color: var(--m3c-on-surface-variant); font-size: var(--font-medium); }
 
 /* Section heading inside a detail pane. */
-.subhead {
-  margin: 1.25rem 0 0.5rem;
-}
+.subhead { margin: 1.25rem 0 0.5rem; }
 
-.actions {
-  display: flex;
-  gap: 0.75rem;
-  flex-wrap: wrap;
-  align-items: center;
-}
+.actions { display: flex; gap: 0.75rem; flex-wrap: wrap; align-items: center; }
 
-.chips {
-  display: flex;
-  gap: 0.5rem;
-  flex-wrap: wrap;
-  align-items: center;
-}
+.chips { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; }
 
-.toolbar {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 1rem;
-  flex-wrap: wrap;
-}
+.toolbar { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; }
 
 /*
  * List rows (M3 ListItem): keep every line inside its fixed-height row.
- * The list item is a child component, so these rules are global on purpose.
- */
-.pane li {
-  min-width: 0;
-}
+ * The list item is a child component, so these rules are global on purpose. */
+.pane li { min-width: 0; }
 
-.pane li .m3-container {
-  min-width: 0;
-  max-width: 100%;
-}
+.pane li .m3-container { min-width: 0; max-width: 100%; }
 
 /* Leading icons and trailing actions never get squeezed. */
-.pane li .leading > *,
-.pane li .trailing > * {
-  flex-shrink: 0;
-  white-space: nowrap;
-}
+.pane li .leading > *, .pane li .trailing > * { flex-shrink: 0; white-space: nowrap; }
 
-.pane li .body {
-  min-width: 0;
-  overflow: hidden;
-}
+.pane li .body { min-width: 0; overflow: hidden; }
 
-.pane li .body > p {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
+.pane li .body > p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-.danger {
-  display: contents;
-  --m3c-primary: var(--m3c-error);
-  --m3c-on-primary: var(--m3c-on-error);
-  --m3c-secondary-container: var(--m3c-error-container);
-  --m3c-on-secondary-container: var(--m3c-on-error-container);
-}
+.danger { display: contents; --m3c-primary: var(--m3c-error); --m3c-on-primary: var(--m3c-on-error); --m3c-secondary-container: var(--m3c-error-container); --m3c-on-secondary-container: var(--m3c-on-error-container); }
 
-.tone-success,
-.tone-warning,
-.tone-error,
-.tone-accent {
-  display: contents;
-  --m3c-primary: currentColor;
-}
+.tone-success, .tone-warning, .tone-error, .tone-accent { display: contents; --m3c-primary: currentColor; }
 
-.tone-success > .m3-container {
-  background-color: var(--m3c-success-container);
-  border-color: transparent;
-  color: var(--m3c-on-success-container);
-}
+.tone-success > .m3-container { background-color: var(--m3c-success-container); border-color: transparent; color: var(--m3c-on-success-container); }
 
-.tone-warning > .m3-container {
-  background-color: var(--m3c-warning-container);
-  border-color: transparent;
-  color: var(--m3c-on-warning-container);
-}
+.tone-warning > .m3-container { background-color: var(--m3c-warning-container); border-color: transparent; color: var(--m3c-on-warning-container); }
 
-.tone-error > .m3-container {
-  background-color: var(--m3c-error-container);
-  border-color: transparent;
-  color: var(--m3c-on-error-container);
-}
+.tone-error > .m3-container { background-color: var(--m3c-error-container); border-color: transparent; color: var(--m3c-on-error-container); }
 
-.tone-accent > .m3-container {
-  background-color: var(--m3c-tertiary-container);
-  border-color: transparent;
-  color: var(--m3c-on-tertiary-container);
-}
+.tone-accent > .m3-container { background-color: var(--m3c-tertiary-container); border-color: transparent; color: var(--m3c-on-tertiary-container); }
 
-.cite-anchor {
-  position: relative;
-}
+.cite-anchor { position: relative; }
 
-.cite-anchor:hover {
-  text-decoration: underline dotted;
-  text-decoration-color: var(--m3c-primary);
-  text-underline-offset: 0.22em;
-  cursor: help;
-}
+.cite-anchor:hover { text-decoration: underline dotted; text-decoration-color: var(--m3c-primary); text-underline-offset: 0.22em; cursor: help; }
 
-.cite-anchor:focus-visible {
-  outline: 2px solid var(--m3c-primary);
-  outline-offset: 2px;
-  border-radius: 2px;
-}
+.cite-anchor:focus-visible { outline: 2px solid var(--m3c-primary); outline-offset: 2px; border-radius: 2px; }
 
 .cite-popover {
   display: none;
@@ -372,32 +247,14 @@ h3 {
   white-space: normal;
 }
 
-.cite-popover::before {
-  content: "";
-  position: absolute;
-  inset-inline: 0;
-  top: -0.5rem;
-  height: 0.5rem;
-}
+.cite-popover::before { content: ""; position: absolute; inset-inline: 0; top: -0.5rem; height: 0.5rem; }
 
 .cite-anchor:hover .cite-popover,
-.cite-anchor:focus-within .cite-popover {
-  display: flex;
-}
+.cite-anchor:focus-within .cite-popover { display: flex; }
 
-.cite-popover-item {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.5rem;
-  padding: 0.35rem 0.45rem;
-  border-radius: var(--m3-shape-small);
-  color: var(--m3c-on-surface);
-  text-decoration: none;
-}
+.cite-popover-item { display: flex; align-items: flex-start; gap: 0.5rem; padding: 0.35rem 0.45rem; border-radius: var(--m3-shape-small); color: var(--m3c-on-surface); text-decoration: none; }
 
-.cite-popover-item:hover {
-  background-color: var(--m3c-surface-container-highest);
-}
+.cite-popover-item:hover { background-color: var(--m3c-surface-container-highest); }
 
 .cite-ref {
   display: inline-flex;
@@ -416,95 +273,33 @@ h3 {
   line-height: 1;
 }
 
-.cite-popover-body {
-  display: flex;
-  flex-direction: column;
-  gap: 0.1rem;
-  min-width: 0;
-}
+.cite-popover-body { display: flex; flex-direction: column; gap: 0.1rem; min-width: 0; }
 
-.cite-popover-title {
-  font-size: var(--font-medium);
-  font-weight: 500;
-  line-height: 1.35;
-}
+.cite-popover-title { font-size: var(--font-medium); font-weight: 500; line-height: 1.35; }
 
-.cite-popover-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.4rem;
-  color: var(--m3c-on-surface-variant);
-  font-size: var(--font-small);
-  line-height: 1.3;
-}
+.cite-popover-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; color: var(--m3c-on-surface-variant); font-size: var(--font-small); line-height: 1.3; }
 
-.cite-popover-domain {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
+.cite-popover-domain { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-.cite-favicon {
-  flex: none;
-  width: 1rem;
-  height: 1rem;
-  margin-top: 0.15rem;
-  border-radius: 0.2rem;
-  object-fit: contain;
-}
+.cite-favicon { flex: none; width: 1rem; height: 1rem; margin-top: 0.15rem; border-radius: 0.2rem; object-fit: contain; }
 
-.provider-tag {
-  padding: 0.05rem 0.45rem;
-  border-radius: var(--m3-shape-full);
-  border: 1px solid var(--m3c-outline-variant);
-  color: var(--m3c-on-surface-variant);
-  font-size: var(--font-small);
-  line-height: 1.5;
-  white-space: nowrap;
-}
+.provider-tag { padding: 0.05rem 0.45rem; border-radius: var(--m3-shape-full); border: 1px solid var(--m3c-outline-variant); color: var(--m3c-on-surface-variant); font-size: var(--font-small); line-height: 1.5; white-space: nowrap; }
 
-.provider-tag[data-provider="perplexity"] {
-  border-color: transparent;
-  background-color: var(--m3c-primary-container);
-  color: var(--m3c-on-primary-container);
-}
+.provider-tag[data-provider="perplexity"] { border-color: transparent; background-color: var(--m3c-primary-container); color: var(--m3c-on-primary-container); }
 
-.provider-tag[data-provider="exa"],
-.provider-tag[data-provider="yahoo"] {
-  border-color: transparent;
-  background-color: var(--m3c-secondary-container);
-  color: var(--m3c-on-secondary-container);
-}
+.provider-tag[data-provider="exa"], .provider-tag[data-provider="yahoo"] { border-color: transparent; background-color: var(--m3c-secondary-container); color: var(--m3c-on-secondary-container); }
 
-.provider-tag[data-provider="bluesky"] {
-  border-color: transparent;
-  background-color: var(--m3c-tertiary-container);
-  color: var(--m3c-on-tertiary-container);
-}
+.provider-tag[data-provider="bluesky"] { border-color: transparent; background-color: var(--m3c-tertiary-container); color: var(--m3c-on-tertiary-container); }
 
 /*
  * Modals (m3-svelte Dialog): at least 500px wide, but never wider than the
- * window when the viewport is narrower than that.
- */
-body dialog.m3-container {
-  min-width: min(500px, 99vw);
-  max-width: min(35rem, 99vw);
-}
+ * window when the viewport is narrower than that. */
+body dialog.m3-container { min-width: min(500px, 99vw); max-width: min(35rem, 99vw); }
 
 /* One spacing scale for every margin, padding and gap. */
-:root {
-  --space-small: 5px;
-  --space-medium: 0.75rem;
-  --space-large: 1rem;
-}
+:root { --space-small: 5px; --space-medium: 0.75rem; --space-large: 1rem; }
 
 /* One font-size scale for every explicit text size. */
-:root {
-  --font-small: 0.75rem;
-  --font-medium: 0.95rem;
-  --font-large: 1.15rem;
-}
+:root { --font-small: 0.75rem; --font-medium: 0.95rem; --font-large: 1.15rem; }
 
 

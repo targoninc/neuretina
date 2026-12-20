@@ -6,52 +6,29 @@ import type {
   SpeechRequest,
   TextToSpeechProvider,
 } from "../../capabilities/tts/TtsProvider.ts";
-
 export interface QwenTtsOptions {
-  /** Base URL of the local OpenAI-compatible server, including `/v1`. */
   baseUrl: string;
-  /** Model name; most local servers accept and ignore it. */
   model: string;
-  /** Preset speaker (`Ryan`, `vivian`, …) or an OpenAI alias (`alloy`, …). */
   voiceId: string;
-  /** OpenAI speech format sent to the server: `wav` | `mp3` | `opus` | `flac` | `aac` | `pcm`. */
   outputFormat: string;
-  /**
-   * What to ask the server for when it differs from `outputFormat`; the engine
-   * converts the response locally (e.g. ask a strict GGML server for `wav`
-   * while delivering Ogg/Opus voice bubbles).
-   */
   requestFormat?: string;
-  /** Optional language hint for multilingual servers, e.g. "English". */
   language?: string;
   speed?: number;
-  /** Only needed when the local server enforces auth. */
   apiKey?: string;
-  /** Per-attempt synthesis timeout (default 90s); CPU servers need minutes. */
   timeoutMs?: number;
 }
-
-/**
- * Speech through a local Qwen3-TTS server (vLLM-Omni, qwen3-tts-server,
- * Qwen3-TTS-Openai-Fastapi, …) speaking the OpenAI `POST /audio/speech`
- * interface. No text ever leaves the machine.
- */
 export class QwenTtsProvider implements TextToSpeechProvider {
   readonly name = "qwen-tts";
   readonly defaultVoiceId: string;
-
   constructor(private readonly options: QwenTtsOptions) {
     this.defaultVoiceId = options.voiceId;
   }
-
-  /** Verifies the local server is reachable (GET /models). */
   async verify(): Promise<string> {
     if (!this.options.baseUrl) {
       throw new ConfigurationError(
         "Qwen TTS is not configured. Set QWEN_TTS_BASE_URL to your local server, e.g. http://127.0.0.1:8880/v1.",
       );
     }
-
     const response = await requestJson<{ data?: unknown[] }>(
       this.name,
       `${this.options.baseUrl}/models`,
@@ -61,18 +38,15 @@ export class QwenTtsProvider implements TextToSpeechProvider {
           : {},
       },
     );
-
     const models = Array.isArray(response.data) ? response.data.length : undefined;
     return `reachable${models !== undefined ? `, ${models} model(s)` : ""}`;
   }
-
   async synthesize(request: SpeechRequest): Promise<SpeechAudio> {
     if (!this.options.baseUrl) {
       throw new ConfigurationError(
         "Qwen TTS is not configured. Set QWEN_TTS_BASE_URL to your local server, e.g. http://127.0.0.1:8880/v1.",
       );
     }
-
     // `outputFormat` is what the engine delivers; `requestFormat` (when set)
     // is what the server is asked for, and the gap is closed with a local
     // ffmpeg conversion below.
@@ -90,7 +64,6 @@ export class QwenTtsProvider implements TextToSpeechProvider {
     if (this.options.speed !== undefined && this.options.speed !== 1) {
       payload.speed = this.options.speed;
     }
-
     const response = await requestRaw(
       this.name,
       `${this.options.baseUrl}/audio/speech`,
@@ -105,17 +78,14 @@ export class QwenTtsProvider implements TextToSpeechProvider {
       },
       { retries: 2, timeoutMs: this.options.timeoutMs },
     );
-
     const buffer = await response.arrayBuffer();
     if (buffer.byteLength === 0) {
       throw new ProviderError(this.name, "the local TTS server returned empty audio");
     }
-
     // Some servers ignore response_format and always return WAV; trust the
     // response's content type when it names an audio format we know.
     let resolved = describeContentType(response.headers.get("content-type")) ?? requested;
     let data = new Uint8Array(buffer);
-
     // Voice bubbles need Ogg/Opus: when the server delivered something else
     // (WAV, usually), convert it locally with ffmpeg. If that is unavailable,
     // keep the original audio rather than losing it.
@@ -126,17 +96,14 @@ export class QwenTtsProvider implements TextToSpeechProvider {
         resolved = FORMATS.opus!;
       }
     }
-
     return { data, mimeType: resolved.mimeType, extension: resolved.extension };
   }
 }
-
 interface SpeechFormat {
   format: string;
   mimeType: string;
   extension: string;
 }
-
 const FORMATS: Record<string, SpeechFormat> = {
   wav: { format: "wav", mimeType: "audio/wav", extension: "wav" },
   mp3: { format: "mp3", mimeType: "audio/mpeg", extension: "mp3" },
@@ -146,11 +113,9 @@ const FORMATS: Record<string, SpeechFormat> = {
   aac: { format: "aac", mimeType: "audio/aac", extension: "aac" },
   pcm: { format: "pcm", mimeType: "audio/pcm", extension: "pcm" },
 };
-
 function describeSpeechFormat(value: string): SpeechFormat {
   return FORMATS[value.toLowerCase()] ?? FORMATS.mp3!;
 }
-
 const CONTENT_TYPES: Record<string, SpeechFormat> = {
   "audio/wav": FORMATS.wav!,
   "audio/x-wav": FORMATS.wav!,
@@ -164,7 +129,6 @@ const CONTENT_TYPES: Record<string, SpeechFormat> = {
   "audio/pcm": FORMATS.pcm!,
   "audio/l16": FORMATS.pcm!,
 };
-
 function describeContentType(value: string | null): SpeechFormat | undefined {
   if (!value) return undefined;
   return CONTENT_TYPES[value.split(";")[0]!.trim().toLowerCase()];

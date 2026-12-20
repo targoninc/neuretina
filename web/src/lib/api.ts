@@ -1,16 +1,18 @@
 // Connection types, presets and labels come from the capability modules the
 // server uses, so the UI and the engine cannot drift apart.
-import type { ConnectionPreset } from "../../../src/capabilities/connections.ts";
+import type { Connection, ConnectionPreset } from "../../../src/capabilities/connections.ts";
 import {
   DECISION_PROVIDER_PRESETS,
   DECISION_PROVIDER_IDS,
   decisionModelLabel,
+  parseDecisionModelConnections as parseDecisionModels,
   type DecisionModelConnection,
   type DecisionProviderId,
 } from "../../../src/capabilities/decision/DecisionProviders.ts";
 import {
   FINANCE_PROVIDER_IDS,
   FINANCE_PROVIDER_PRESETS,
+  parseFinanceConnections as parseFinance,
   type FinanceConnection,
   type FinanceProviderId,
 } from "../../../src/capabilities/finance/FinanceProviders.ts";
@@ -18,12 +20,14 @@ import {
   LLM_PROVIDER_PRESETS,
   LLM_PROVIDER_IDS,
   llmProviderLabel,
+  parseLlmConnections as parseLlm,
   type LlmConnection,
   type LlmProviderId,
 } from "../../../src/capabilities/llm/LlmProviders.ts";
 import {
   SEARCH_PROVIDER_IDS,
   SEARCH_PROVIDER_PRESETS,
+  parseSearchConnections as parseSearch,
   type SearchConnection,
   type SearchProviderId,
 } from "../../../src/capabilities/search/SearchProviders.ts";
@@ -52,7 +56,6 @@ import type { Topic } from "../../../src/domain/topics/TopicRepository.ts";
 import type { TimelineEvent } from "../../../src/domain/events/EventRepository.ts";
 import type { ScheduledJob } from "../../../src/domain/jobs/JobRepository.ts";
 import type { ReportSource } from "../../../src/domain/reports/ReportRepository.ts";
-
 // These shapes are the server's; re-exporting them keeps the UI in lockstep.
 export type {
   CostLine,
@@ -70,20 +73,15 @@ export type {
   Topic,
   WorkflowRunStatus,
 };
-
-/** The artifact fields the UI receives; binary payloads never leave the API. */
 export type ArtifactInfo = Omit<Artifact, "data">;
-
 export interface Report {
   id: string;
-  /** Id of the underlying generic artifact. */
   artifactId: string;
   createdAt: number;
   correlationId?: string;
   contextId?: string;
   workflow?: string;
   topics: string[];
-  /** Attached artifacts in display order (timeline, audio, text, …). */
   artifacts: ArtifactInfo[];
   markdown: string;
   narration: string;
@@ -93,20 +91,15 @@ export interface Report {
   audioMime?: string;
   audioDurationMs?: number;
 }
-
 export interface ReportAudio {
   dataUrl: string;
   mimeType: string;
   durationMs: number | null;
 }
-
-/** The timeline artifact of a shared report, with the events it renders. */
 export interface SharedTimeline {
   artifact: ArtifactInfo;
   events: TimelineEvent[];
 }
-
-/** A report fetched through its anonymous share token (no session needed). */
 export interface SharedReport {
   id: string;
   createdAt: number;
@@ -119,14 +112,12 @@ export interface SharedReport {
   audioDurationMs?: number;
   timeline?: SharedTimeline;
 }
-
 // The data-transfer types are the server's, so exports and imports cannot
 // disagree about the bundle shape.
 export type {
   DataBundle,
   ImportSummary as DataImportSummary,
 } from "../../../src/commands/dataTransfer.ts";
-
 // Workflow shapes are the definition module's; the web only adds the fields
 // the list command decorates them with.
 export type {
@@ -135,24 +126,17 @@ export type {
   WorkflowInputSpec as WorkflowInputInfo,
   WorkflowStepInfo,
 };
-
 export type WorkflowInfo = WorkflowDefinitionInfo & {
-  /** Set for user-created workflow instances. */
   user?: boolean;
-  /** Configured input values (undefined = the workflow's defaults). */
   inputValues?: Record<string, unknown>;
-  /** Step id the run stops after; later steps never start. */
   stopAfter?: string;
 };
-
 export interface UserWorkflowInfo {
   id: string;
   name: string;
   inputs: Record<string, unknown>;
-  /** Step id the run stops after; later steps never start. */
   stopAfter?: string;
 }
-
 export interface AppContextInfo {
   id: string;
   name: string;
@@ -164,7 +148,6 @@ export interface AppContextInfo {
   runs: number;
   artifacts: number;
 }
-
 export interface WorkflowRunInfo {
   id: string;
   workflow: string;
@@ -179,13 +162,9 @@ export interface WorkflowRunInfo {
   finishedAt?: number;
   cost?: CostReport;
 }
-
 export type WorkflowRunDetail = WorkflowRunInfo & { artifacts: ArtifactInfo[] };
-
 export type { DomainEvent };
-
 export type BlueskyMode = "authenticated" | "public";
-
 export interface AppConfigInfo {
   integrations: {
     llm: boolean;
@@ -205,9 +184,7 @@ export interface AppConfigInfo {
   tts: { provider: string; baseUrl: string; model: string; voiceId: string; outputFormat: string };
   matrix: { roomId?: string };
 }
-
 export type { SettingInfo, SettingKind, SettingSource };
-
 export {
   DECISION_PROVIDER_PRESETS,
   DECISION_PROVIDER_IDS,
@@ -221,6 +198,7 @@ export {
   SEARCH_PROVIDER_PRESETS,
 };
 export type {
+  Connection,
   ConnectionPreset,
   DecisionModelConnection,
   DecisionProviderId,
@@ -231,43 +209,31 @@ export type {
   SearchConnection,
   SearchProviderId,
 };
-
-/** Parses a stored connection-list setting; rows missing required fields are dropped. */
-function parseConnections<T>(value: string | null | undefined, fields: Array<keyof T & string>): T[] {
+function parseJsonSetting<T>(
+  value: string | null | undefined,
+  parse: (value: unknown) => T[] | undefined,
+): T[] {
   if (!value) return [];
   try {
-    const parsed = JSON.parse(value) as unknown;
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter(
-      (entry): entry is T =>
-        Boolean(entry) &&
-        typeof entry === "object" &&
-        fields.every((field) => typeof (entry as Record<string, unknown>)[field] === "string"),
-    );
+    return parse(JSON.parse(value)) ?? [];
   } catch {
     return [];
   }
 }
-
 export function parseDecisionModelConnections(
   value: string | null | undefined,
 ): DecisionModelConnection[] {
-  return parseConnections<DecisionModelConnection>(value, ["id", "provider", "model", "baseUrl"]);
+  return parseJsonSetting(value, parseDecisionModels);
 }
-
 export function parseLlmConnections(value: string | null | undefined): LlmConnection[] {
-  return parseConnections<LlmConnection>(value, ["id", "provider", "model", "baseUrl"]);
+  return parseJsonSetting(value, parseLlm);
 }
-
 export function parseSearchConnections(value: string | null | undefined): SearchConnection[] {
-  return parseConnections<SearchConnection>(value, ["id", "provider", "baseUrl"]);
+  return parseJsonSetting(value, parseSearch);
 }
-
 export function parseFinanceConnections(value: string | null | undefined): FinanceConnection[] {
-  return parseConnections<FinanceConnection>(value, ["id", "provider", "baseUrl"]);
+  return parseJsonSetting(value, parseFinance);
 }
-
-/** Fetches a shared report without a session; the token is the credential. */
 export async function fetchSharedReport(token: string): Promise<SharedReport> {
   const response = await fetch(`/api/share/report/${encodeURIComponent(token)}`);
   const body = (await response.json().catch(() => ({}))) as {

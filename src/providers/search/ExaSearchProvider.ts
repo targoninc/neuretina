@@ -8,7 +8,6 @@ import type {
   SearchResponse,
   SearchResult,
 } from "../../capabilities/search/SearchProvider.ts";
-
 interface ExaSearchResponse {
   results?: Array<{
     title?: string | null;
@@ -19,26 +18,19 @@ interface ExaSearchResponse {
     highlights?: string[] | null;
   }>;
 }
-
 export interface ExaSearchOptions {
   apiKey?: string;
   baseUrl: string;
   defaultLimit?: number;
 }
-
-/** Exa's neural/keyword web search; a second, independent web index. */
 export class ExaSearchProvider implements SearchProvider {
   readonly name = "exa";
   readonly kind = "web" as const;
-
   constructor(private readonly options: ExaSearchOptions) {}
-
-  /** Cheap probe: validates the API key without a full search. */
   async verify(): Promise<string> {
     if (!this.options.apiKey) {
       throw new ConfigurationError("The Exa search connection has no API key.");
     }
-
     const response = await requestJson<ExaSearchResponse>(
       this.name,
       `${this.options.baseUrl}/search`,
@@ -48,15 +40,12 @@ export class ExaSearchProvider implements SearchProvider {
         body: JSON.stringify({ query: "neuretina startup check", numResults: 1, type: "fast" }),
       },
     );
-
     return `reachable, ${response.results?.length ?? 0} result(s)`;
   }
-
   async search(query: SearchQuery): Promise<SearchResponse> {
     if (!this.options.apiKey) {
       throw new ConfigurationError("The Exa search connection has no API key.");
     }
-
     const payload: Record<string, unknown> = {
       query: query.query,
       numResults: query.limit ?? this.options.defaultLimit ?? 10,
@@ -70,7 +59,6 @@ export class ExaSearchProvider implements SearchProvider {
       (domain) => !domain.startsWith(".") && !domain.includes("/"),
     );
     if (domains.length > 0) payload.includeDomains = domains.slice(0, 20);
-
     const response = await requestJson<ExaSearchResponse>(
       this.name,
       `${this.options.baseUrl}/search`,
@@ -80,7 +68,6 @@ export class ExaSearchProvider implements SearchProvider {
         body: JSON.stringify(payload),
       },
     );
-
     const results: SearchResult[] = (response.results ?? [])
       .map((item) => ({
         title: item.title ?? item.url ?? "",
@@ -91,10 +78,8 @@ export class ExaSearchProvider implements SearchProvider {
         ...(item.author ? { meta: { author: item.author } } : {}),
       }))
       .filter((result) => result.url.length > 0);
-
     return { query: query.query, provider: this.name, kind: this.kind, results };
   }
-
   private headers(): Record<string, string> {
     return { "x-api-key": this.options.apiKey ?? "", "Content-Type": "application/json" };
   }

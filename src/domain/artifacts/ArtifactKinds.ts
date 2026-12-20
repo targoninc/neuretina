@@ -1,23 +1,14 @@
 import { parseJsonValue } from "../../core/json.ts";
 import type { SqliteDatabase } from "../../infra/db/SqliteDatabase.ts";
-
-/**
- * An artifact kind's storage module: kinds only add a table when the generic
- * registry cannot hold their fields. The repository strips `fields` out of the
- * generic metadata on write and resolves them back on read.
- */
 export interface ArtifactKind {
   kind: string;
-  /** Metadata keys stored in this kind's own table. */
   fields: readonly string[];
   resolve(db: SqliteDatabase, ids: string[]): Map<string, Record<string, unknown>>;
   persist(db: SqliteDatabase, id: string, fields: Record<string, unknown>): void;
 }
-
 function placeholders(count: number): string {
   return Array.from({ length: count }, () => "?").join(", ");
 }
-
 const reportTextKind: ArtifactKind = {
   kind: "report-text",
   fields: ["narration", "sources"],
@@ -63,7 +54,6 @@ const reportTextKind: ArtifactKind = {
       .run(id, narration, JSON.stringify(sources));
   },
 };
-
 const audioKind: ArtifactKind = {
   kind: "audio",
   fields: ["durationMs"],
@@ -91,5 +81,4 @@ const audioKind: ArtifactKind = {
       .run(id, durationMs);
   },
 };
-
 export const ARTIFACT_KINDS: readonly ArtifactKind[] = [reportTextKind, audioKind];

@@ -2,7 +2,6 @@ import { isoDate } from "../../core/dates.ts";
 import type { ReportStore } from "../../domain/reports/ReportRepository.ts";
 import { stripGenericSections } from "../../domain/reports/reportRevision.ts";
 import type { Tool } from "../Tool.ts";
-
 export interface PastReportsResult {
   reports: Array<{
     id: string;
@@ -12,11 +11,6 @@ export interface PastReportsResult {
   }>;
   note?: string;
 }
-
-/**
- * Lets the research agent look up earlier briefings, so it can build on what
- * was already covered instead of repeating it.
- */
 export class ReportSearchTool implements Tool<PastReportsResult> {
   readonly name = "past_reports";
   readonly description =
@@ -37,17 +31,13 @@ export class ReportSearchTool implements Tool<PastReportsResult> {
     },
     required: [],
   };
-
   constructor(
     private readonly reports: ReportStore,
-    /** Only search reports from this context. */
     private readonly contextId?: string,
   ) {}
-
   async execute(args: Record<string, unknown>): Promise<PastReportsResult> {
     const query = typeof args.query === "string" ? args.query.trim() : undefined;
     const limit = typeof args.limit === "number" ? Math.min(Math.max(Math.floor(args.limit), 1), 10) : 3;
-
     const found = this.reports.search(query || undefined, limit, this.contextId);
     if (found.length === 0) {
       return {
@@ -57,7 +47,6 @@ export class ReportSearchTool implements Tool<PastReportsResult> {
           : "No earlier reports are stored yet.",
       };
     }
-
     return {
       reports: found.map((report) => ({
         id: report.id,

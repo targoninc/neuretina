@@ -1,5 +1,4 @@
-<script lang="ts">
-  import { Button } from "m3-svelte";
+<script lang="ts">  import { Button } from "m3-svelte";
   import type { DeliveryChannelInfo, Topic, WorkflowInfo } from "../lib/api";
   import { commands } from "../lib/commands";
   import { reportError, reportSuccess } from "../lib/feedback";
@@ -16,7 +15,6 @@
   import Pane from "./Pane.svelte";
   import WorkflowForm from "./WorkflowForm.svelte";
   import WorkflowSteps from "./WorkflowSteps.svelte";
-
   interface Props {
     workflow: WorkflowInfo | null;
     editable: boolean;
@@ -24,12 +22,9 @@
     resettable: boolean;
     deleting: boolean;
     ondelete: () => void;
-    /** Re-reads the workflow list after a save. */
     onchanged: () => Promise<void>;
   }
-
   let { workflow, editable, user, resettable, deleting, ondelete, onchanged }: Props = $props();
-
   // `editorId` records which workflow the fields hold; the *Base* snapshots are
   // the saved values the dirty check compares against.
   let editorId = $state<string | null>(null);
@@ -43,10 +38,8 @@
   let editorBaseStopAfter = $state<string | null>(null);
   let editorLoading = $state(false);
   let saving = $state(false);
-
   let topics = $state<Topic[]>([]);
   let channels = $state<DeliveryChannelInfo[]>([]);
-
   const ready = $derived(workflow !== null && editorId === workflow.id && !editorLoading);
   const dirty = $derived(
     ready &&
@@ -55,7 +48,6 @@
         serializeAssignments(editorAssignments) !== editorBaseAssignments ||
         editorStopAfter !== editorBaseStopAfter),
   );
-  /** Every required input holds a value (e.g. at least one topic). */
   const inputsValid = $derived(
     (workflow?.inputs ?? []).every((spec) => !spec.required || inputFilled(editorInputs[spec.id])),
   );
@@ -65,8 +57,6 @@
   const assignedChannels = $derived(
     new Set(Object.values(editorAssignments).flat()).size,
   );
-
-  /** Channel ids assigned to a workflow's step outputs, keyed "step/output". */
   async function loadAssignments(id: string): Promise<Record<string, string[]>> {
     const attachments = await commands.delivery.attachments();
     const assignments: Record<string, string[]> = {};
@@ -77,7 +67,6 @@
     }
     return assignments;
   }
-
   // Seeds the editor with the workflow's saved settings.
   async function loadEditor(target: WorkflowInfo): Promise<void> {
     const id = target.id;
@@ -92,7 +81,6 @@
       if (editorId !== id) return;
       topics = loadedTopics;
       channels = loadedChannels;
-
       const inputs: Record<string, unknown> = {};
       for (const spec of target.inputs) {
         const stored = target.inputValues?.[spec.id];
@@ -106,7 +94,6 @@
           inputs[spec.id] = spec.multiple ? [] : "";
         }
       }
-
       editorName = target.user ? target.title : id;
       editorInputs = inputs;
       editorAssignments = assignments;
@@ -121,7 +108,6 @@
       if (editorId === id) editorLoading = false;
     }
   }
-
   // Seed the editor when a different workflow is selected; a background
   // refresh of the list must not clobber unsaved edits.
   $effect(() => {
@@ -133,7 +119,6 @@
     if (editorId === target.id) return;
     void loadEditor(target);
   });
-
   function toggleAssignment(step: string, output: string, channelId: string): void {
     const key = assignmentKey(step, output);
     const current = editorAssignments[key] ?? [];
@@ -144,11 +129,9 @@
         : [...current, channelId],
     };
   }
-
   function toggleStopAfter(stepId: string | null): void {
     editorStopAfter = stepId;
   }
-
   // Attaches/detaches channels so each step output matches `assignments`.
   async function reconcileAssignments(
     id: string,
@@ -169,7 +152,6 @@
       }
     }
   }
-
   // Saves the editor: the name/inputs row first (an upsert also customizes a
   // built-in workflow), then the step-output channel assignments.
   async function save(): Promise<void> {
@@ -272,33 +254,15 @@
 </Pane>
 
 <style>
-  .detail-form {
-    margin-bottom: var(--space-large);
-  }
+  .detail-form { margin-bottom: var(--space-large); }
 
-  .facts {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-small);
-    margin-bottom: var(--space-medium);
-  }
+  .facts { display: flex; flex-direction: column; gap: var(--space-small); margin-bottom: var(--space-medium); }
 
-  .fact {
-    display: flex;
-    gap: var(--space-small);
-  }
+  .fact { display: flex; gap: var(--space-small); }
 
-  .label {
-    min-width: 6rem;
-    color: var(--m3c-on-surface-variant);
-  }
+  .label { min-width: 6rem; color: var(--m3c-on-surface-variant); }
 
-  .hint {
-    margin-top: var(--space-large);
-    max-width: 36rem;
-  }
+  .hint { margin-top: var(--space-large); max-width: 36rem; }
 
-  .subhead {
-    padding-inline: var(--space-large);
-  }
+  .subhead { padding-inline: var(--space-large); }
 </style>

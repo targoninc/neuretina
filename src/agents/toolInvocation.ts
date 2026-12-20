@@ -4,10 +4,8 @@ import type { Logger } from "../core/logger.ts";
 import type { StatusHub } from "../core/status/StatusHub.ts";
 import { toolInputDetail, toolResultDetail } from "../core/status/detail.ts";
 import type { Tool } from "./Tool.ts";
-
 export interface ToolInvocationContext {
   agent: string;
-  /** Event source, e.g. "agent:researcher" or "codemode". */
   source: string;
   correlationId: string;
   bus: EventBus;
@@ -15,17 +13,11 @@ export interface ToolInvocationContext {
   statuses?: StatusHub;
   statusId?: string;
 }
-
 export interface ToolInvocationOutcome {
   result?: unknown;
   error?: string;
   durationMs: number;
 }
-
-/**
- * Runs one tool call and records it: publishes `agent.tool.*` events and keeps
- * a child status span with the input and output for the activity feed.
- */
 export async function invokeTool(
   tool: Tool | undefined,
   name: string,
@@ -40,13 +32,11 @@ export async function invokeTool(
     kind: "tool",
     detail: toolInputDetail(args),
   });
-
   bus.publish(
     "agent.tool.invoked",
     { agent, correlationId, tool: name, args },
     { source, correlationId },
   );
-
   if (!tool) {
     const error = `Unknown tool "${name}"`;
     span?.failed(`${name} failed`, toolResultDetail(args, undefined, error));
@@ -57,7 +47,6 @@ export async function invokeTool(
     );
     return { error, durationMs: 0 };
   }
-
   try {
     const result = await tool.execute(args, {
       correlationId,
@@ -87,7 +76,6 @@ export async function invokeTool(
     return { error: message, durationMs };
   }
 }
-
 export function summarizeResult(result: unknown): string {
   if (result && typeof result === "object" && "results" in result) {
     const results = (result as { results?: unknown[] }).results;

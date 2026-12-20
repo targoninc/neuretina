@@ -1,8 +1,5 @@
-/** How timeline artifacts are laid out; shared by every timeline view. */
 export type TimelineOrientation = "horizontal" | "vertical";
-
 const STORAGE_KEY = "reports.timelineOrientation";
-
 function readStoredOrientation(): TimelineOrientation {
   let stored: string | null = null;
   try {
@@ -12,10 +9,8 @@ function readStoredOrientation(): TimelineOrientation {
   }
   return stored === "horizontal" ? "horizontal" : "vertical";
 }
-
 class TimelinePrefs {
   orientation = $state<TimelineOrientation>(readStoredOrientation());
-
   setOrientation(orientation: TimelineOrientation): void {
     this.orientation = orientation;
     try {
@@ -23,5 +18,4 @@ class TimelinePrefs {
     } catch {}
   }
 }
-
 export const timelinePrefs = new TimelinePrefs();

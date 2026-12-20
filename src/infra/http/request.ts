@@ -1,18 +1,12 @@
 import { ProviderError } from "../../core/errors.ts";
-
 export interface RetryOptions {
-  /** Extra attempts after the first (0 = no retries). */
   retries?: number;
   retryStatuses?: number[];
   baseDelayMs?: number;
-  /** Abort a single attempt after this long (default 90s). */
   timeoutMs?: number;
 }
-
-/** Statuses that are safe to retry: transient auth/rate-limit/server errors. */
 const DEFAULT_RETRY_STATUSES = [401, 408, 425, 429, 500, 502, 503, 504];
 const DEFAULT_TIMEOUT_MS = 90_000;
-
 export async function requestRaw(
   provider: string,
   url: string,
@@ -23,9 +17,7 @@ export async function requestRaw(
   const retryStatuses = retry.retryStatuses ?? DEFAULT_RETRY_STATUSES;
   const baseDelayMs = retry.baseDelayMs ?? 700;
   const timeoutMs = retry.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-
   let lastError: ProviderError | undefined;
-
   for (let attempt = 0; attempt <= retries; attempt++) {
     let response: Response;
     try {
@@ -42,29 +34,22 @@ export async function requestRaw(
       }
       throw error;
     }
-
     if (response.ok) return response;
-
     const body = await response.text().catch(() => "");
     const error = new ProviderError(
       provider,
       `HTTP ${response.status} for ${url}${describeBody(body)}`,
       { status: response.status, details: { body: body.slice(0, 600) } },
     );
-
     if (attempt < retries && retryStatuses.includes(response.status)) {
       lastError = error;
       await Bun.sleep(baseDelayMs * (attempt + 1));
       continue;
     }
-
     throw error;
   }
-
   throw lastError ?? new ProviderError(provider, `request failed: ${url}`);
 }
-
-/** JSON POST init with a bearer token; the common provider request shape. */
 export function bearerJsonInit(apiKey: string | undefined, body: unknown): RequestInit {
   return {
     method: "POST",
@@ -75,7 +60,6 @@ export function bearerJsonInit(apiKey: string | undefined, body: unknown): Reque
     body: JSON.stringify(body),
   };
 }
-
 export async function requestJson<T>(
   provider: string,
   url: string,
@@ -89,8 +73,6 @@ export async function requestJson<T>(
     throw new ProviderError(provider, `invalid JSON response from ${url}`, { cause: error });
   }
 }
-
-/** Compact, single-line hint about *why* a request failed (e.g. API error messages). */
 function describeBody(body: string): string {
   const text = body.trim();
   if (!text) return "";
@@ -120,5 +102,3 @@ function describeBody(body: string): string {
   }
   return ` — ${text.replace(/\s+/g, " ").slice(0, 200)}`;
 }
-
-

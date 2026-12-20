@@ -1,42 +1,28 @@
 import { NotFoundError } from "../../core/errors.ts";
 import { parseJsonObject, parseJsonValue } from "../../core/json.ts";
+import { stringArray } from "../../core/records.ts";
 import type { SqliteDatabase } from "../../infra/db/SqliteDatabase.ts";
+import { all, get, placeholders, run, Where } from "../../infra/db/sql.ts";
 import type { ArtifactFileStore } from "../../infra/files.ts";
 import { DEFAULT_CONTEXT_ID } from "../contexts/ContextRepository.ts";
 import { ARTIFACT_KINDS, type ArtifactKind } from "./ArtifactKinds.ts";
-
-/**
- * Generic artifact: any text or binary output a workflow produces (reports,
- * audio, notes, datasets, …), with references back to the run that made it
- * and, optionally, to a parent artifact it belongs to. The registry row is
- * thin: text payloads live in `artifact_texts`, binary payloads in files,
- * ordered references in `artifact_links`, and kind-specific fields in the
- * kind's table (see ArtifactKinds).
- */
 export interface Artifact {
   id: string;
   kind: string;
   name?: string;
   contentType: string;
-  /** Text payload (markdown, JSON, plain text) — always loaded. */
   content?: string;
-  /** Binary payload — only loaded when requested. */
   data?: Uint8Array;
   metadata: Record<string, unknown>;
-  /** Artifact this one belongs to (e.g. a report's audio → its report). */
   parentId?: string;
-  /** Workflow that produced the artifact. */
   workflow?: string;
-  /** Workflow run that produced the artifact. */
   correlationId?: string;
-  /** Context the artifact belongs to. */
   contextId: string;
   createdAt: number;
   hasContent: boolean;
   hasData: boolean;
   byteSize?: number;
 }
-
 export interface CreateArtifactInput {
   kind: string;
   name?: string;
@@ -49,18 +35,14 @@ export interface CreateArtifactInput {
   correlationId?: string;
   contextId?: string;
 }
-
 export interface ListArtifactsOptions {
   kind?: string;
   workflow?: string;
   parentId?: string;
-  /** Only artifacts produced by this workflow run. */
   correlationId?: string;
-  /** Only artifacts belonging to this context. */
   contextId?: string;
   limit?: number;
 }
-
 interface ArtifactRow {
   id: string;
   kind: string;
@@ -77,8 +59,6 @@ interface ArtifactRow {
   artifact_ids: string;
   event_ids: string;
 }
-
-/** Registry columns plus the joined text payload and ordered references. */
 const SELECT = `
   SELECT
     a.id, a.kind, a.name, a.content_type, a.byte_size, a.metadata, a.parent_id,
@@ -97,28 +77,20 @@ const SELECT = `
   FROM artifacts AS a
   LEFT JOIN artifact_texts AS t ON t.artifact_id = a.id
 `;
-
-/** Storage-agnostic artifact store; swap the implementation without touching consumers. */
 export interface ArtifactStore {
   create(input: CreateArtifactInput): Artifact;
   get(id: string, options?: { includeData?: boolean }): Artifact;
   list(options?: ListArtifactsOptions): Artifact[];
-  /** Text search over content, name and metadata (topics, …). */
   search(
     query: string | undefined,
     options?: { kind?: string; contextId?: string; limit?: number },
   ): Artifact[];
   updateMetadata(id: string, patch: Record<string, unknown>): Artifact;
-  /** Replaces the binary payload in place (regenerating a report's audio). */
   replaceData(id: string, data: Uint8Array, contentType?: string): Artifact;
-  /** Removes the artifact and everything referencing it as parent. */
   remove(id: string): Artifact;
 }
-
-/** Stores every workflow output in one registry so the engine stays generic. */
 export class ArtifactRepository implements ArtifactStore {
   private readonly kinds: Map<string, ArtifactKind>;
-
   constructor(
     private readonly db: SqliteDatabase,
     private readonly files: ArtifactFileStore = db.artifactFiles,
@@ -126,7 +98,6 @@ export class ArtifactRepository implements ArtifactStore {
   ) {
     this.kinds = new Map(kinds.map((kind) => [kind.kind, kind]));
   }
-
   create(input: CreateArtifactInput): Artifact {
     const id = crypto.randomUUID();
     const createdAt = Date.now();
@@ -138,33 +109,27 @@ export class ArtifactRepository implements ArtifactStore {
     delete source.eventIds;
     for (const field of kind?.fields ?? []) delete source[field];
     const byteSize = input.data === undefined ? null : input.data.byteLength;
-
     this.db.transaction(() => {
-      this.db.raw
-        .query(
-          `INSERT INTO artifacts
-             (id, kind, name, content_type, byte_size, metadata, parent_id,
-              workflow, correlation_id, context_id, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        )
-        .run(
-          id,
-          input.kind,
-          input.name ?? null,
-          input.contentType,
-          byteSize,
-          JSON.stringify(source),
-          input.parentId ?? null,
-          input.workflow ?? null,
-          input.correlationId ?? null,
-          input.contextId ?? DEFAULT_CONTEXT_ID,
-          createdAt,
-        );
-
+      run(
+        this.db,
+        `INSERT INTO artifacts
+           (id, kind, name, content_type, byte_size, metadata, parent_id,
+            workflow, correlation_id, context_id, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        id,
+        input.kind,
+        input.name ?? null,
+        input.contentType,
+        byteSize,
+        JSON.stringify(source),
+        input.parentId ?? null,
+        input.workflow ?? null,
+        input.correlationId ?? null,
+        input.contextId ?? DEFAULT_CONTEXT_ID,
+        createdAt,
+      );
       if (input.content !== undefined) {
-        this.db.raw
-          .query("INSERT INTO artifact_texts (artifact_id, content) VALUES (?, ?)")
-          .run(id, input.content);
+        run(this.db, "INSERT INTO artifact_texts (artifact_id, content) VALUES (?, ?)", id, input.content);
       }
       if (input.data !== undefined) {
         this.files.write(id, input.data);
@@ -173,16 +138,11 @@ export class ArtifactRepository implements ArtifactStore {
       if (eventIds.length > 0) this.writeLinks(id, "event", eventIds);
       kind?.persist(this.db, id, input.metadata ?? {});
     });
-
     return this.get(id);
   }
-
   get(id: string, options: { includeData?: boolean } = {}): Artifact {
-    const row = this.db.raw
-      .query<ArtifactRow, [string]>(`${SELECT} WHERE a.id = ?`)
-      .get(id);
+    const row = get<ArtifactRow>(this.db, `${SELECT} WHERE a.id = ?`, id);
     if (!row) throw new NotFoundError(`Artifact ${id} not found`);
-
     const artifact = this.resolve([row])[0]!;
     if (options.includeData && row.byte_size !== null) {
       const data = this.files.read(id);
@@ -190,45 +150,23 @@ export class ArtifactRepository implements ArtifactStore {
     }
     return artifact;
   }
-
   list(options: ListArtifactsOptions = {}): Artifact[] {
-    const conditions: string[] = [];
-    const params: Array<string | number> = [];
-
-    if (options.kind) {
-      conditions.push("a.kind = ?");
-      params.push(options.kind);
-    }
-    if (options.workflow) {
-      conditions.push("a.workflow = ?");
-      params.push(options.workflow);
-    }
-    if (options.parentId) {
-      conditions.push("a.parent_id = ?");
-      params.push(options.parentId);
-    }
-    if (options.correlationId) {
-      conditions.push("a.correlation_id = ?");
-      params.push(options.correlationId);
-    }
-    if (options.contextId) {
-      conditions.push("a.context_id = ?");
-      params.push(options.contextId);
-    }
-
+    const filter = new Where()
+      .eq("a.kind", options.kind)
+      .eq("a.workflow", options.workflow)
+      .eq("a.parent_id", options.parentId)
+      .eq("a.correlation_id", options.correlationId)
+      .eq("a.context_id", options.contextId);
     const limit = Math.min(Math.max(Math.floor(options.limit ?? 50), 1), 500);
-    params.push(limit);
-    const where = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
-
-    const rows = this.db.raw
-      .query<ArtifactRow, Array<string | number>>(
-        `${SELECT} ${where} ORDER BY a.created_at DESC, a.rowid DESC LIMIT ?`,
-      )
-      .all(...params);
-    return this.resolve(rows);
+    return this.resolve(
+      all<ArtifactRow>(
+        this.db,
+        `${SELECT}${filter.sql} ORDER BY a.created_at DESC, a.rowid DESC LIMIT ?`,
+        ...filter.params,
+        limit,
+      ),
+    );
   }
-
-  /** Text search over content, name and metadata (topics, …). */
   search(
     query: string | undefined,
     options: { kind?: string; contextId?: string; limit?: number } = {},
@@ -236,28 +174,20 @@ export class ArtifactRepository implements ArtifactStore {
     const trimmed = query?.trim();
     const limit = Math.min(Math.max(Math.floor(options.limit ?? 3), 1), 100);
     if (!trimmed) return this.list({ kind: options.kind, contextId: options.contextId, limit });
-
     const like = `%${trimmed}%`;
-    const conditions = ["(t.content LIKE ? OR a.name LIKE ? OR a.metadata LIKE ?)"];
-    const params: Array<string | number> = [like, like, like];
-    if (options.kind) {
-      conditions.push("a.kind = ?");
-      params.push(options.kind);
-    }
-    if (options.contextId) {
-      conditions.push("a.context_id = ?");
-      params.push(options.contextId);
-    }
-    params.push(limit);
-
-    const rows = this.db.raw
-      .query<ArtifactRow, Array<string | number>>(
-        `${SELECT} WHERE ${conditions.join(" AND ")} ORDER BY a.created_at DESC, a.rowid DESC LIMIT ?`,
-      )
-      .all(...params);
-    return this.resolve(rows);
+    const filter = new Where()
+      .raw("(t.content LIKE ? OR a.name LIKE ? OR a.metadata LIKE ?)", like, like, like)
+      .eq("a.kind", options.kind)
+      .eq("a.context_id", options.contextId);
+    return this.resolve(
+      all<ArtifactRow>(
+        this.db,
+        `${SELECT}${filter.sql} ORDER BY a.created_at DESC, a.rowid DESC LIMIT ?`,
+        ...filter.params,
+        limit,
+      ),
+    );
   }
-
   updateMetadata(id: string, patch: Record<string, unknown>): Artifact {
     const artifact = this.get(id);
     const generic = { ...artifact.metadata };
@@ -265,7 +195,6 @@ export class ArtifactRepository implements ArtifactStore {
     delete generic.eventIds;
     const kind = this.kinds.get(artifact.kind);
     for (const field of kind?.fields ?? []) delete generic[field];
-
     const rest = { ...patch };
     if ("artifactIds" in rest) {
       this.writeLinks(id, "artifact", stringArray(rest.artifactIds));
@@ -275,7 +204,6 @@ export class ArtifactRepository implements ArtifactStore {
       this.writeLinks(id, "event", stringArray(rest.eventIds));
       delete rest.eventIds;
     }
-
     const kindFields: Record<string, unknown> = {};
     for (const field of kind?.fields ?? []) {
       if (!(field in rest)) continue;
@@ -283,22 +211,21 @@ export class ArtifactRepository implements ArtifactStore {
       delete rest[field];
     }
     if (Object.keys(kindFields).length > 0) kind!.persist(this.db, id, kindFields);
-
     if (Object.keys(rest).length > 0) {
-      this.db.raw
-        .query("UPDATE artifacts SET metadata = ? WHERE id = ?")
-        .run(JSON.stringify({ ...generic, ...rest }), id);
+      run(this.db, "UPDATE artifacts SET metadata = ? WHERE id = ?", JSON.stringify({ ...generic, ...rest }), id);
     }
     return this.get(id);
   }
-
-  /** Replaces the binary payload in place (regenerating a report's audio). */
   replaceData(id: string, data: Uint8Array, contentType?: string): Artifact {
     const artifact = this.get(id);
     this.files.write(id, data);
-    this.db.raw
-      .query("UPDATE artifacts SET byte_size = ?, content_type = COALESCE(?, content_type) WHERE id = ?")
-      .run(data.byteLength, contentType ?? null, id);
+    run(
+      this.db,
+      "UPDATE artifacts SET byte_size = ?, content_type = COALESCE(?, content_type) WHERE id = ?",
+      data.byteLength,
+      contentType ?? null,
+      id,
+    );
     return {
       ...artifact,
       contentType: contentType ?? artifact.contentType,
@@ -306,39 +233,37 @@ export class ArtifactRepository implements ArtifactStore {
       byteSize: data.byteLength,
     };
   }
-
-  /** Removes the artifact and everything referencing it as parent. */
   remove(id: string): Artifact {
     const artifact = this.get(id);
-    const children = this.db.raw
-      .query<{ id: string }, [string]>("SELECT id FROM artifacts WHERE parent_id = ?")
-      .all(id);
+    const children = all<{ id: string }>(this.db, "SELECT id FROM artifacts WHERE parent_id = ?", id);
     const removed = [id, ...children.map((child) => child.id)];
-    const marks = removed.map(() => "?").join(", ");
-
+    const marks = placeholders(removed.length);
     this.db.transaction(() => {
-      this.db.raw.query("DELETE FROM artifacts WHERE parent_id = ?").run(id);
-      this.db.raw.query("DELETE FROM artifacts WHERE id = ?").run(id);
-      this.db.raw
-        .query(
-          `DELETE FROM artifact_links WHERE artifact_id IN (${marks}) OR target_id IN (${marks})`,
-        )
-        .run(...removed, ...removed);
+      run(this.db, "DELETE FROM artifacts WHERE parent_id = ?", id);
+      run(this.db, "DELETE FROM artifacts WHERE id = ?", id);
+      run(
+        this.db,
+        `DELETE FROM artifact_links WHERE artifact_id IN (${marks}) OR target_id IN (${marks})`,
+        ...removed,
+        ...removed,
+      );
     });
     for (const target of removed) this.files.remove(target);
     return artifact;
   }
-
   private writeLinks(id: string, targetKind: string, targets: string[]): void {
-    this.db.raw
-      .query("DELETE FROM artifact_links WHERE artifact_id = ? AND target_kind = ?")
-      .run(id, targetKind);
-    const insert = this.db.raw.query(
-      "INSERT INTO artifact_links (artifact_id, position, target_kind, target_id) VALUES (?, ?, ?, ?)",
+    run(this.db, "DELETE FROM artifact_links WHERE artifact_id = ? AND target_kind = ?", id, targetKind);
+    targets.forEach((target, position) =>
+      run(
+        this.db,
+        "INSERT INTO artifact_links (artifact_id, position, target_kind, target_id) VALUES (?, ?, ?, ?)",
+        id,
+        position,
+        targetKind,
+        target,
+      ),
     );
-    targets.forEach((target, position) => insert.run(id, position, targetKind, target));
   }
-
   private resolve(rows: ArtifactRow[]): Artifact[] {
     const fields = new Map<string, Record<string, unknown>>();
     for (const kind of this.kinds.values()) {
@@ -346,7 +271,6 @@ export class ArtifactRepository implements ArtifactStore {
       if (ids.length === 0) continue;
       for (const [id, values] of kind.resolve(this.db, ids)) fields.set(id, values);
     }
-
     return rows.map((row) => {
       const metadata = parseJsonObject(row.metadata);
       const artifactIds = parseJsonValue<unknown>(row.artifact_ids, []);
@@ -359,7 +283,6 @@ export class ArtifactRepository implements ArtifactStore {
       }
       const extra = fields.get(row.id);
       if (extra) Object.assign(metadata, extra);
-
       return {
         id: row.id,
         kind: row.kind,
@@ -378,9 +301,4 @@ export class ArtifactRepository implements ArtifactStore {
       };
     });
   }
-}
-
-function stringArray(value: unknown): string[] {
-  if (!Array.isArray(value)) return [];
-  return value.filter((item): item is string => typeof item === "string" && item.length > 0);
 }

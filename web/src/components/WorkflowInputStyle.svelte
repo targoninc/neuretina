@@ -1,16 +1,11 @@
-<script lang="ts">
-  import { Select } from "m3-svelte";
+<script lang="ts">  import { Select } from "m3-svelte";
   import {
     BRIEFING_STYLE_MAX_LENGTH,
     BRIEFING_STYLE_PRESETS,
   } from "../../../src/core/briefingStyle.ts";
   import type { WorkflowInputEditorProps } from "../lib/workflowInputs";
-
   let { value, disabled = false, capped = true, onchange }: WorkflowInputEditorProps = $props();
-
-  /** Sentinel for a hand-written description that matches no preset. */
   const CUSTOM = "__custom__";
-
   const text = $derived(typeof value === "string" ? value : "");
   const preset = $derived(
     BRIEFING_STYLE_PRESETS.find((entry) => entry.instruction === text.trim()),
@@ -21,7 +16,6 @@
     ...BRIEFING_STYLE_PRESETS.map((entry) => ({ text: entry.name, value: entry.id })),
     ...(selected === CUSTOM ? [{ text: "Custom", value: CUSTOM }] : []),
   ]);
-
   function pick(event: Event): void {
     const id = (event.currentTarget as HTMLSelectElement).value;
     if (id === CUSTOM) return;
@@ -53,11 +47,7 @@
 <p class="character-count">{text.length} / {BRIEFING_STYLE_MAX_LENGTH}</p>
 
 <style>
-  .preset-summary {
-    margin: 0;
-    color: var(--m3c-on-surface-variant);
-    font-size: var(--font-medium);
-  }
+  .preset-summary { margin: 0; color: var(--m3c-on-surface-variant); font-size: var(--font-medium); }
 
   .style-input {
     box-sizing: border-box;
@@ -74,23 +64,11 @@
     resize: vertical;
   }
 
-  .style-input.capped {
-    max-height: 12rem;
-  }
+  .style-input.capped { max-height: 12rem; }
 
-  .style-input:focus-visible {
-    outline: 2px solid var(--m3c-primary);
-    outline-offset: 1px;
-  }
+  .style-input:focus-visible { outline: 2px solid var(--m3c-primary); outline-offset: 1px; }
 
-  .style-input:disabled {
-    opacity: 0.6;
-  }
+  .style-input:disabled { opacity: 0.6; }
 
-  .character-count {
-    align-self: flex-end;
-    margin: 0;
-    color: var(--m3c-on-surface-variant);
-    font-size: var(--font-small);
-  }
+  .character-count { align-self: flex-end; margin: 0; color: var(--m3c-on-surface-variant); font-size: var(--font-small); }
 </style>

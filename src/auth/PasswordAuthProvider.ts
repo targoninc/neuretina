@@ -1,10 +1,5 @@
 import { timingSafeStringEqual } from "./session.ts";
 import type { AuthIdentity, AuthProvider } from "./AuthProvider.ts";
-
-/**
- * Simple global password: when `AUTH_GLOBAL_PASSWORD` is set, one shared
- * secret protects the whole site until per-user mechanisms (OIDC, …) land.
- */
 export const passwordAuthProvider: AuthProvider = {
   id: "password",
   title: "Password",
@@ -20,5 +15,3 @@ export const passwordAuthProvider: AuthProvider = {
     return { subject, method: "password", attributes: { scope: "global" } };
   },
 };
-
-

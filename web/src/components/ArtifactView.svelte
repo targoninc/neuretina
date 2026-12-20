@@ -1,42 +1,30 @@
-<script lang="ts">
-  import { Button, Dialog, Icon } from "m3-svelte";
+<script lang="ts">  import { Button, Dialog, Icon } from "m3-svelte";
   import iconDelete from "@ktibow/iconset-material-symbols/delete";
   import iconHistory from "@ktibow/iconset-material-symbols/history";
   import { commands } from "../lib/commands";
   import type { ArtifactInfo, ReportSource } from "../lib/api";
-  import { reportError, reportSuccess } from "../lib/feedback";
+  import { reportError, reportSuccess, runAction } from "../lib/feedback";
   import { paths, router } from "../lib/router.svelte";
+  import { timelineEventIds as eventIdsOf } from "../lib/timeline";
   import ConfirmDeleteDialog from "./ConfirmDeleteDialog.svelte";
-import MarkdownView from "./MarkdownView.svelte";
+  import MarkdownView from "./MarkdownView.svelte";
   import TimelineView from "./TimelineView.svelte";
-
   interface Props {
     artifact: ArtifactInfo;
-    /** Called after the artifact was deleted (close the drawer / clear the pane). */
     onremove?: () => void;
   }
-
   let { artifact, onremove }: Props = $props();
-
   let text = $state<string | null>(null);
   let dataUrl = $state<string | null>(null);
   let loading = $state(true);
   let confirmingDelete = $state(false);
   let deleting = $state(false);
-
   const isMarkdown = $derived(
     artifact.kind === "report-text" || artifact.contentType === "text/markdown",
   );
   const isAudio = $derived(artifact.contentType.startsWith("audio/"));
   const isImage = $derived(artifact.contentType.startsWith("image/"));
-  const timelineEventIds = $derived(
-    Array.isArray(artifact.metadata.eventIds)
-      ? artifact.metadata.eventIds.filter(
-          (id): id is string => typeof id === "string" && id.length > 0,
-        )
-      : [],
-  );
-  const isTimeline = $derived(artifact.kind === "timeline" && timelineEventIds.length > 0);
+  const isTimeline = $derived(artifact.kind === "timeline" && eventIdsOf(artifact).length > 0);
   const sources = $derived(
     Array.isArray(artifact.metadata.sources) ? (artifact.metadata.sources as ReportSource[]) : [],
   );
@@ -45,7 +33,6 @@ import MarkdownView from "./MarkdownView.svelte";
       ? paths.workflows(artifact.workflow, artifact.correlationId)
       : null,
   );
-
   $effect(() => {
     const id = artifact.id;
     const hasData = artifact.hasData;
@@ -53,13 +40,11 @@ import MarkdownView from "./MarkdownView.svelte";
     text = null;
     dataUrl = null;
     loading = true;
-
     // Timeline views load their structured events themselves.
     if (isTimeline) {
       loading = false;
       return;
     }
-
     void (async () => {
       try {
         if (hasData) {
@@ -76,20 +61,16 @@ import MarkdownView from "./MarkdownView.svelte";
       }
     })();
   });
-
   async function remove(): Promise<void> {
     if (deleting) return;
-    deleting = true;
-    try {
-      await commands.artifacts.remove(artifact.id);
-      confirmingDelete = false;
-      reportSuccess("Artifact deleted");
-      onremove?.();
-    } catch (error) {
-      reportError(error);
-    } finally {
-      deleting = false;
-    }
+    const removed = await runAction(
+      (value) => (deleting = value),
+      () => commands.artifacts.remove(artifact.id),
+      "Artifact deleted",
+    );
+    if (!removed) return;
+    confirmingDelete = false;
+    onremove?.();
   }
 </script>
 
@@ -146,22 +127,11 @@ import MarkdownView from "./MarkdownView.svelte";
 />
 
 <style>
-  .artifact-actions {
-    display: flex;
-    align-items: center;
-    gap: var(--space-small);
-    flex-wrap: wrap;
-    margin-bottom: var(--space-medium);
-  }
+  .artifact-actions { display: flex; align-items: center; gap: var(--space-small); flex-wrap: wrap; margin-bottom: var(--space-medium); }
 
-  audio {
-    width: 100%;
-  }
+  audio { width: 100%; }
 
-  img {
-    max-width: 100%;
-    border-radius: var(--m3-shape-small);
-  }
+  img { max-width: 100%; border-radius: var(--m3-shape-small); }
 
   pre {
     margin: 0;

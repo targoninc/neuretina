@@ -1,13 +1,10 @@
 import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import type { Kernel } from "../src/kernel/Kernel.ts";
 import { createTestKernel, testConfig } from "./support.ts";
-
 const realFetch = globalThis.fetch.bind(globalThis);
-
 describe("Yahoo OAuth redirect", () => {
   let kernel: Kernel;
   let base: string;
-
   beforeAll(async () => {
     kernel = await createTestKernel({
       config: testConfig({
@@ -23,15 +20,12 @@ describe("Yahoo OAuth redirect", () => {
       ]),
     );
   });
-
   afterAll(async () => {
     await kernel.shutdown();
   });
-
   afterEach(() => {
     globalThis.fetch = realFetch;
   });
-
   test("redirects to Yahoo with the neuretina.net callback and stores returned tokens", async () => {
     const started = await fetch(`${base}/redirect/yahoo?id=yahoo-1`, { redirect: "manual" });
     expect(started.status).toBe(302);
@@ -42,7 +36,6 @@ describe("Yahoo OAuth redirect", () => {
     );
     const state = authorize.searchParams.get("state");
     expect(state).toBeTruthy();
-
     let tokenBody = "";
     globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
       if (String(input) === "https://api.login.yahoo.com/oauth2/get_token") {
@@ -55,7 +48,6 @@ describe("Yahoo OAuth redirect", () => {
       }
       return realFetch(input, init);
     }) as typeof fetch;
-
     const callback = await fetch(
       `${base}/redirect/yahoo?code=code-1&state=${encodeURIComponent(state ?? "")}`,
       { redirect: "manual" },
@@ -63,7 +55,6 @@ describe("Yahoo OAuth redirect", () => {
     expect(callback.status).toBe(302);
     expect(callback.headers.get("location")).toBe("/settings?yahoo=connected");
     expect(tokenBody).toContain("code=code-1");
-
     const stored = kernel.settings
       .list()
       .find((setting) => setting.key === "FINANCE_PROVIDERS")?.value;
@@ -76,7 +67,6 @@ describe("Yahoo OAuth redirect", () => {
     });
     expect(typeof connections[0]?.expiresAt).toBe("number");
   });
-
   test("rejects an unknown OAuth state", async () => {
     const response = await fetch(`${base}/redirect/yahoo?code=code-1&state=unknown`, {
       redirect: "manual",

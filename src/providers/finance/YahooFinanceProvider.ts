@@ -13,7 +13,6 @@ import {
   type YahooOAuthClient,
   type YahooTokens,
 } from "./YahooOAuth.ts";
-
 interface YahooSearchResponse {
   quotes?: Array<{
     symbol?: string | null;
@@ -22,7 +21,6 @@ interface YahooSearchResponse {
     quoteType?: string | null;
   }>;
 }
-
 interface YahooChartResponse {
   chart?: {
     result?: Array<{
@@ -47,35 +45,22 @@ interface YahooChartResponse {
     error?: { description?: string | null } | null;
   };
 }
-
 export interface YahooFinanceOptions extends YahooOAuthClient {
-  /** API base, e.g. https://query1.finance.yahoo.com. */
   baseUrl: string;
-  /** Symbols resolved from one question. */
   maxSymbols?: number;
   accessToken?: string;
   refreshToken?: string;
   expiresAt?: number;
-  /** Persists refreshed tokens on the stored connection. */
   onTokens?: (tokens: YahooTokens) => void | Promise<void>;
 }
-
 const VOLUME_FORMAT = new Intl.NumberFormat("en-US", {
   notation: "compact",
   maximumFractionDigits: 1,
 });
-
-/**
- * Yahoo Finance quotes: the search endpoint resolves tickers from the
- * question and the chart endpoint serves the latest price, change, ranges and
- * volume. Requests authenticate with the OAuth access token from the
- * connection, refreshing it with the stored refresh token when it expires.
- */
 export class YahooFinanceProvider implements FinanceProvider {
   readonly name = "yahoo";
   private tokens: YahooTokens | null;
   private refreshPromise: Promise<string> | null = null;
-
   constructor(private readonly options: YahooFinanceOptions) {
     this.tokens = options.accessToken
       ? {
@@ -85,19 +70,15 @@ export class YahooFinanceProvider implements FinanceProvider {
         }
       : null;
   }
-
-  /** Cheap probe: resolves and quotes one well-known symbol. */
   async verify(): Promise<string> {
     const response = await this.lookup({ question: "AAPL" });
     return `reachable, ${response.data.length} quote(s)`;
   }
-
   async lookup(query: FinanceQuery): Promise<FinanceResponse> {
     const symbols = await this.resolveSymbols(query.question);
     if (symbols.length === 0) {
       throw new ProviderError(this.name, `no ticker matched "${query.question}"`);
     }
-
     const settled = await Promise.allSettled(symbols.map((symbol) => this.quote(symbol)));
     const items = settled
       .filter((result): result is PromiseFulfilledResult<FinanceDataItem> => result.status === "fulfilled")
@@ -108,7 +89,6 @@ export class YahooFinanceProvider implements FinanceProvider {
         .map((result) => (result.reason instanceof Error ? result.reason.message : String(result.reason)));
       throw new ProviderError(this.name, reasons.join("; ") || "no quote data returned");
     }
-
     const results: SearchResult[] = items.map((item) => {
       const url = `https://finance.yahoo.com/quote/${encodeURIComponent(item.tickers[0] ?? "")}`;
       return {
@@ -118,7 +98,6 @@ export class YahooFinanceProvider implements FinanceProvider {
         source: hostnameOf(url),
       };
     });
-
     return {
       question: query.question,
       provider: this.name,
@@ -127,15 +106,12 @@ export class YahooFinanceProvider implements FinanceProvider {
       results,
     };
   }
-
-  /** Top tickers the Yahoo search endpoint matches for the question text. */
   private async resolveSymbols(question: string): Promise<string[]> {
     const maximum = Math.max(1, this.options.maxSymbols ?? 3);
     const response = await this.request<YahooSearchResponse>(
       `${this.options.baseUrl}/v1/finance/search?q=${encodeURIComponent(question)}` +
         `&quotesCount=${Math.max(5, maximum)}&newsCount=0&listsCount=0`,
     );
-
     const symbols: string[] = [];
     for (const quote of response.quotes ?? []) {
       const symbol = quote.symbol?.trim();
@@ -145,12 +121,10 @@ export class YahooFinanceProvider implements FinanceProvider {
     }
     return symbols;
   }
-
   private async quote(symbol: string): Promise<FinanceDataItem> {
     const response = await this.request<YahooChartResponse>(
       `${this.options.baseUrl}/v8/finance/chart/${encodeURIComponent(symbol)}?range=1d&interval=1d`,
     );
-
     const meta = response.chart?.result?.[0]?.meta;
     const price = meta?.regularMarketPrice;
     if (!meta || typeof price !== "number") {
@@ -159,7 +133,6 @@ export class YahooFinanceProvider implements FinanceProvider {
         `${symbol}: ${response.chart?.error?.description ?? "no quote data"}`,
       );
     }
-
     const currency = meta.currency ?? "";
     const previous = meta.chartPreviousClose ?? meta.previousClose;
     const heading = [
@@ -169,7 +142,6 @@ export class YahooFinanceProvider implements FinanceProvider {
     ]
       .filter(Boolean)
       .join(" ");
-
     const details: string[] = [];
     if (typeof previous === "number" && previous > 0) {
       const change = price - previous;
@@ -192,7 +164,6 @@ export class YahooFinanceProvider implements FinanceProvider {
     if (typeof meta.regularMarketTime === "number") {
       details.push(`as of ${new Date(meta.regularMarketTime * 1000).toISOString()}`);
     }
-
     return {
       category: "quote",
       tickers: [symbol],
@@ -200,7 +171,6 @@ export class YahooFinanceProvider implements FinanceProvider {
       sources: [`https://finance.yahoo.com/quote/${encodeURIComponent(symbol)}`],
     };
   }
-
   private async request<T>(url: string): Promise<T> {
     const token = await this.accessToken();
     try {
@@ -213,11 +183,9 @@ export class YahooFinanceProvider implements FinanceProvider {
       throw error;
     }
   }
-
   private refreshToken(): string | undefined {
     return this.tokens?.refreshToken ?? this.options.refreshToken;
   }
-
   private async accessToken(force = false): Promise<string> {
     if (!force && this.tokens && Date.now() < this.tokens.expiresAt - 60_000) {
       return this.tokens.accessToken;
@@ -246,7 +214,6 @@ export class YahooFinanceProvider implements FinanceProvider {
     }
     return this.refreshPromise;
   }
-
   private headers(token: string): Record<string, string> {
     return {
       Accept: "application/json",
@@ -255,7 +222,6 @@ export class YahooFinanceProvider implements FinanceProvider {
     };
   }
 }
-
 function formatAmount(value: number): string {
   return value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }

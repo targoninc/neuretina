@@ -1,22 +1,15 @@
-<script lang="ts">
-  import type { DeliveryChannelInfo, WorkflowStepInfo } from "../lib/api";
+<script lang="ts">  import type { DeliveryChannelInfo, WorkflowStepInfo } from "../lib/api";
   import WorkflowStep from "./WorkflowStep.svelte";
-
   interface Props {
     steps: WorkflowStepInfo[];
     channels: DeliveryChannelInfo[];
-    /** Assigned channel ids keyed by "step/output". */
     assignments: Record<string, string[]>;
-    /** Channel switches are interactive only for customizable workflows. */
     editable: boolean;
-    /** Step the run stops after; null = run the whole pipeline. */
     stopAfter: string | null;
     ontoggle: (step: string, output: string, channelId: string) => void;
     onstop: (stepId: string | null) => void;
   }
-
   let { steps, channels, assignments, editable, stopAfter, ontoggle, onstop }: Props = $props();
-
   const stopIndex = $derived(stopAfter ? steps.findIndex((step) => step.id === stopAfter) : -1);
   const visibleSteps = $derived(stopIndex >= 0 ? steps.slice(0, stopIndex + 1) : steps);
   const stoppedSteps = $derived(stopIndex >= 0 ? steps.slice(stopIndex + 1) : []);
@@ -71,21 +64,14 @@
 </div>
 
 <style>
-  .steps {
-    display: flex;
-    flex-direction: column;
-  }
+  .steps { display: flex; flex-direction: column; }
 
   /*
    * Step-to-step connector: from the outputs card down, left, and down into
    * the next step's inputs card. The horizontal sits exactly midway between
    * the steps; both pieces draw it in the same 2px band so the left bend is
-   * a continuous curve.
-   */
-  .flow {
-    position: relative;
-    height: 2.75rem;
-  }
+   * a continuous curve. */
+.flow { position: relative; height: 2.75rem; }
 
   .flow-turn {
     box-sizing: border-box;
@@ -111,25 +97,10 @@
     border-top-left-radius: 0.6rem;
   }
 
-  .flow-arrow {
-    position: absolute;
-    bottom: 0;
-    left: calc((100% - 4rem) / 6 - 5px);
-    border-left: 5px solid transparent;
-    border-right: 5px solid transparent;
-    border-top: 7px solid var(--m3c-outline);
-  }
+  .flow-arrow { position: absolute; bottom: 0; left: calc((100% - 4rem) / 6 - 5px); border-left: 5px solid transparent; border-right: 5px solid transparent; border-top: 7px solid var(--m3c-outline); }
 
   /* The collapsed tail after a stop step. */
-  .stopped {
-    display: flex;
-    align-items: center;
-    gap: var(--space-medium);
-    padding: var(--space-medium) var(--space-large);
-    border: 1px dashed var(--m3c-outline-variant);
-    border-radius: var(--m3-shape-medium);
-    background-color: var(--m3c-surface-container-low);
-  }
+  .stopped { display: flex; align-items: center; gap: var(--space-medium); padding: var(--space-medium) var(--space-large); border: 1px dashed var(--m3c-outline-variant); border-radius: var(--m3-shape-medium); background-color: var(--m3c-surface-container-low); }
 
   .stopped-count {
     display: grid;
@@ -143,20 +114,9 @@
     font-size: var(--font-medium);
   }
 
-  .stopped-info {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-small);
-    min-width: 0;
-  }
+  .stopped-info { display: flex; flex-direction: column; gap: var(--space-small); min-width: 0; }
 
-  .stopped-title {
-    color: var(--m3c-on-surface-variant);
-    font-size: var(--font-medium);
-  }
+  .stopped-title { color: var(--m3c-on-surface-variant); font-size: var(--font-medium); }
 
-  .stopped-names {
-    font-size: var(--font-small);
-    overflow-wrap: anywhere;
-  }
+  .stopped-names { font-size: var(--font-small); overflow-wrap: anywhere; }
 </style>

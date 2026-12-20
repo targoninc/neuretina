@@ -1,5 +1,4 @@
-<script lang="ts">
-  import { Icon, ListItem, TextFieldOutlined } from "m3-svelte";
+<script lang="ts">  import { Icon, ListItem, TextFieldOutlined } from "m3-svelte";
   import iconCategory from "@ktibow/iconset-material-symbols/category";
   import iconSearch from "@ktibow/iconset-material-symbols/search";
   import { commands } from "../lib/commands";
@@ -12,28 +11,23 @@
   import ArtifactView from "./ArtifactView.svelte";
   import DataList from "./DataList.svelte";
   import Pane from "./Pane.svelte";
-
   let artifacts = $state<ArtifactInfo[]>([]);
   let selected = $state<ArtifactInfo | null>(null);
   let loading = $state(false);
-
   const route = $derived(router.current);
   const artifactId = $derived(route.segments[0] ?? null);
-
   // The search query lives in `?q=`; typing rewrites the current history entry.
   let query = $state(route.query.q ?? "");
   $effect(() => {
     const value = route.query.q ?? "";
     if (value !== query) query = value;
   });
-
   function setQuery(value: string): void {
     query = value;
     router.navigate(paths.artifacts(artifactId, { q: value.trim() || undefined }), {
       replace: true,
     });
   }
-
   async function loadList(): Promise<void> {
     loading = true;
     try {
@@ -46,7 +40,6 @@
       loading = false;
     }
   }
-
   async function loadSelected(id: string): Promise<void> {
     try {
       const artifact = await commands.artifacts.get(id);
@@ -61,7 +54,6 @@
       }
     }
   }
-
   // The URL owns the selection; search results are kept fresh on artifact events.
   $effect(() => {
     const id = artifactId;
@@ -71,7 +63,6 @@
     }
     void loadSelected(id);
   });
-
   let debounce: ReturnType<typeof setTimeout> | null = null;
   $effect(() => {
     void query;
@@ -81,12 +72,10 @@
       if (debounce) clearTimeout(debounce);
     };
   });
-
   useRefresh(["artifact."], async () => {
     await loadList();
     if (artifactId) await loadSelected(artifactId);
   });
-
   function supporting(artifact: ArtifactInfo): string {
     const parts = [artifact.kind, artifact.contentType, formatDateTime(artifact.createdAt)];
     if (artifact.workflow) parts.push(artifact.workflow);
@@ -149,5 +138,4 @@
   {/if}
 </Pane>
 
-<style>
-</style>
+

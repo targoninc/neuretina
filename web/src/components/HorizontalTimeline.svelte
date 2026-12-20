@@ -1,5 +1,4 @@
-<script lang="ts">
-  import type { TimelineEvent } from "../lib/api";
+<script lang="ts">  import type { TimelineEvent } from "../lib/api";
   import {
     HORIZONTAL_LABEL_PX,
     HORIZONTAL_SLOT_PX,
@@ -13,7 +12,6 @@
     type TimelineLabelEntry,
   } from "../lib/timeline";
   import TimelineLabels from "./TimelineLabels.svelte";
-
   interface Props {
     events: TimelineEvent[];
     activeKey?: string;
@@ -21,13 +19,9 @@
     onopen: (event: MouseEvent | FocusEvent, entry: TimelineLabelEntry) => void;
     onclose: () => void;
   }
-
   let { events, activeKey, popoverId, onopen, onclose }: Props = $props();
-
   const LABEL_LINE_REM = 1.35;
-
   let measuredWidth = $state(0);
-
   const scale = $derived(timelineScale(events));
   const contentWidth = $derived(horizontalTimelineWidth(scale.marks.length, measuredWidth));
   const groups = $derived(
@@ -41,8 +35,6 @@
     groups.reduce((max, group) => Math.max(max, timelineLabelLines(group)), 1),
   );
   const height = $derived(2.95 + maxLines * LABEL_LINE_REM);
-
-  /** Maps a 0..1 time position onto the horizontal track. */
   function offset(position: number): string {
     return `${(horizontalPosition(position, contentWidth) * 100).toFixed(3)}%`;
   }
@@ -83,92 +75,34 @@
 </div>
 
 <style>
-  .hscroll {
-    overflow-x: auto;
-    overflow-y: hidden;
-  }
+  .hscroll { overflow-x: auto; overflow-y: hidden; }
 
-  .track {
-    position: relative;
-    width: 100%;
-  }
+  .track { position: relative; width: 100%; }
 
-  .axis {
-    position: absolute;
-    background-color: var(--m3c-outline-variant);
-  }
+  .axis { position: absolute; background-color: var(--m3c-outline-variant); }
 
-  .track.horizontal .axis {
-    left: 0;
-    right: 0;
-    top: 2rem;
-    height: 2px;
-    transform: translateY(-50%);
-  }
+  .track.horizontal .axis { left: 0; right: 0; top: 2rem; height: 2px; transform: translateY(-50%); }
 
   /* Scale markings sit on the side opposite the event titles. */
-  .scale {
-    position: absolute;
-  }
+  .scale { position: absolute; }
 
-  .track.horizontal .scale {
-    top: 2rem;
-    left: var(--at);
-    width: 0;
-    height: 0;
-  }
+  .track.horizontal .scale { top: 2rem; left: var(--at); width: 0; height: 0; }
 
-  .track.horizontal .scale-tick {
-    position: absolute;
-    left: 0;
-    bottom: 0;
-    width: 1px;
-    height: 0.5rem;
-    transform: translateX(-50%);
-    background-color: var(--m3c-outline-variant);
-  }
+  .track.horizontal .scale-tick { position: absolute; left: 0; bottom: 0; width: 1px; height: 0.5rem; transform: translateX(-50%); background-color: var(--m3c-outline-variant); }
 
-  .track.horizontal .scale-label {
-    position: absolute;
-    left: 0;
-    bottom: 0.85rem;
-    transform: translateX(-50%);
-  }
+  .track.horizontal .scale-label { position: absolute; left: 0; bottom: 0.85rem; transform: translateX(-50%); }
 
-  .scale-label {
-    white-space: nowrap;
-    color: var(--m3c-on-surface-variant);
-    font-size: var(--font-small);
-    line-height: 1.3;
-  }
+  .scale-label { white-space: nowrap; color: var(--m3c-on-surface-variant); font-size: var(--font-small); line-height: 1.3; }
 
   /* Event markers. No transforms or z-index here: transforms would capture the
      fixed-position popover, a z-index would trap it below later markers. */
-  .marker {
-    position: absolute;
-  }
+.marker { position: absolute; }
 
-  .track.horizontal .marker {
-    top: 2rem;
-    left: var(--at);
-    width: 0;
-    height: 0;
-  }
+  .track.horizontal .marker { top: 2rem; left: var(--at); width: 0; height: 0; }
 
-  .tick {
-    position: absolute;
-    background-color: var(--m3c-outline);
-  }
+  .tick { position: absolute; background-color: var(--m3c-outline); }
 
-  .track.horizontal .tick {
-    left: 0;
-    top: -0.75rem;
-    width: 2px;
-    height: 1.1rem;
-    transform: translateX(-50%);
-  }
+  .track.horizontal .tick { left: 0; top: -0.75rem; width: 2px; height: 1.1rem; transform: translateX(-50%); }
 
-  .tick.multi {
-    background-color: var(--m3c-primary);
-  }
+  .tick.multi { background-color: var(--m3c-primary); }
 </style>

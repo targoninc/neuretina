@@ -1,12 +1,7 @@
-/**
- * The languages a workflow can run in. The code is what search providers
- * receive (ISO 639-1); the name is what prompts and pickers show.
- */
 export interface LanguageOption {
   code: string;
   name: string;
 }
-
 export const LANGUAGES: readonly LanguageOption[] = [
   { code: "af", name: "Afrikaans" },
   { code: "sq", name: "Albanian" },
@@ -60,19 +55,14 @@ export const LANGUAGES: readonly LanguageOption[] = [
   { code: "vi", name: "Vietnamese" },
   { code: "cy", name: "Welsh" },
 ];
-
 const LANGUAGES_BY_CODE = new Map(LANGUAGES.map((language) => [language.code, language]));
 const LANGUAGES_BY_NAME = new Map(
   LANGUAGES.map((language) => [language.name.toLowerCase(), language]),
 );
-
-/** Looks a language up by ISO 639-1 code or English name. */
 export function languageBy(value: string): LanguageOption | undefined {
   const key = value.trim().toLowerCase();
   return LANGUAGES_BY_CODE.get(key) ?? LANGUAGES_BY_NAME.get(key);
 }
-
-/** Renders a language code for prompts: its English name, or the raw value. */
 export function languageName(value: string): string {
   return languageBy(value)?.name ?? value;
 }

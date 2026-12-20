@@ -1,22 +1,8 @@
-/**
- * Tool-call details for the activity feed: a JSON `{ input, output | error }`
- * payload the UI renders as input/output (and code) sections.
- *
- * Clipping happens on the values, never on the serialized text, so the detail
- * always stays valid JSON the UI can parse and render as a tree.
- */
-
-/** Longest single string kept (a code program, a snippet, a JSON result). */
 export const MAX_STATUS_STRING_CHARS = 20_000;
-/** Most array items kept before a "… N more" marker is appended. */
 export const MAX_STATUS_ARRAY_ITEMS = 100;
-
-/** Detail for a tool call before it runs: its full input, code included. */
 export function toolInputDetail(args: unknown): string {
   return stringify({ input: clipDetail(args ?? {}) });
 }
-
-/** Detail once a tool call settled: its input plus output or error. */
 export function toolResultDetail(args: unknown, result?: unknown, error?: string): string {
   const payload =
     error !== undefined
@@ -24,7 +10,6 @@ export function toolResultDetail(args: unknown, result?: unknown, error?: string
       : { input: args ?? {}, output: result ?? null };
   return stringify(clipDetail(payload));
 }
-
 function stringify(value: unknown): string {
   try {
     const text = JSON.stringify(value, null, 2);
@@ -33,8 +18,6 @@ function stringify(value: unknown): string {
     return JSON.stringify({ error: "detail was not JSON-serializable" });
   }
 }
-
-/** Clips strings and long arrays while keeping every level valid JSON. */
 function clipDetail(value: unknown): unknown {
   if (typeof value === "string") {
     return value.length > MAX_STATUS_STRING_CHARS

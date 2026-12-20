@@ -8,7 +8,6 @@ import type {
   SearchResponse,
   SearchResult,
 } from "../../capabilities/search/SearchProvider.ts";
-
 interface PerplexitySearchResponse {
   results: Array<{
     title: string;
@@ -18,31 +17,22 @@ interface PerplexitySearchResponse {
     last_updated?: string | null;
   }>;
   id: string;
-  /** Exact charge for the request; `cost.total_cost` on current responses. */
   usage?: unknown;
 }
-
 export interface PerplexitySearchOptions {
   apiKey?: string;
   baseUrl: string;
   defaultLimit?: number;
 }
-
-/** Perplexity rejects domain filters longer than this. */
 const MAX_DOMAIN_FILTER = 20;
-
 export class PerplexitySearchProvider implements SearchProvider {
   readonly name = "perplexity";
   readonly kind = "web" as const;
-
   constructor(private readonly options: PerplexitySearchOptions) {}
-
-  /** Cheap fast-search probe: validates the API key without a full search. */
   async verify(): Promise<string> {
     if (!this.options.apiKey) {
       throw new ConfigurationError("The Perplexity search connection has no API key.");
     }
-
     const response = await requestJson<{ results?: unknown[] }>(
       this.name,
       `${this.options.baseUrl}/search`,
@@ -52,15 +42,12 @@ export class PerplexitySearchProvider implements SearchProvider {
         search_type: "fast",
       }),
     );
-
     return `reachable, ${response.results?.length ?? 0} result(s)`;
   }
-
   async search(query: SearchQuery): Promise<SearchResponse> {
     if (!this.options.apiKey) {
       throw new ConfigurationError("The Perplexity search connection has no API key.");
     }
-
     const payload: Record<string, unknown> = {
       query: query.query,
       max_results: query.limit ?? this.options.defaultLimit ?? 10,
@@ -78,13 +65,11 @@ export class PerplexitySearchProvider implements SearchProvider {
     if (query.domains && query.domains.length > 0) {
       payload.search_domain_filter = query.domains.slice(0, MAX_DOMAIN_FILTER);
     }
-
     const response = await requestJson<PerplexitySearchResponse>(
       this.name,
       `${this.options.baseUrl}/search`,
       bearerJsonInit(this.options.apiKey, payload),
     );
-
     const results: SearchResult[] = (response.results ?? []).map((item) => ({
       title: item.title,
       url: item.url,
@@ -92,7 +77,6 @@ export class PerplexitySearchProvider implements SearchProvider {
       publishedAt: item.date ?? item.last_updated ?? undefined,
       source: hostnameOf(item.url),
     }));
-
     const costUsd = reportedCostUsd(response.usage);
     return {
       query: query.query,
@@ -103,8 +87,6 @@ export class PerplexitySearchProvider implements SearchProvider {
     };
   }
 }
-
-/** Perplexity expects MM/DD/YYYY for date filters. */
 export function dateDaysAgo(days: number, now = Date.now()): string {
   const date = new Date(now - days * 24 * 60 * 60 * 1000);
   const month = String(date.getMonth() + 1).padStart(2, "0");

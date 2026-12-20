@@ -1,26 +1,20 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { NewsSearchProvider } from "../src/providers/search/NewsSearchProvider.ts";
-
 const fetchSpy = spyOn(globalThis, "fetch");
-
 afterEach(() => {
   fetchSpy.mockReset();
 });
-
 function mockFetch(
   implementation: (input: string | URL | Request, init?: RequestInit) => Promise<Response>,
 ): void {
   fetchSpy.mockImplementation(implementation as unknown as typeof fetch);
 }
-
 function bingRss(items: string): string {
   return `<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel>${items}</channel></rss>`;
 }
-
 function googleRss(items: string): string {
   return `<?xml version="1.0" encoding="UTF-8"?><rss version="2.0" xmlns:news="https://news.google.com/rss"><channel>${items}</channel></rss>`;
 }
-
 describe("NewsSearchProvider", () => {
   test("parses Bing news RSS and resolves direct article URLs", async () => {
     mockFetch(async () =>
@@ -34,14 +28,12 @@ describe("NewsSearchProvider", () => {
           </item>`),
       ),
     );
-
     const provider = new NewsSearchProvider();
     const response = await provider.search({
       query: "Rust 1.90",
       limit: 5,
       domains: ["reuters.com"],
     });
-
     expect(response.provider).toBe("news");
     expect(response.kind).toBe("news");
     expect(response.results).toHaveLength(1);
@@ -51,7 +43,6 @@ describe("NewsSearchProvider", () => {
     expect(response.results[0]?.snippet).toBe("Rust & friends shipped a new release.");
     expect(response.results[0]?.publishedAt).toBe("2026-11-09T10:00:00.000Z");
   });
-
   test("filters results by the reputable-source allowlist", async () => {
     mockFetch(async () =>
       new Response(
@@ -68,15 +59,12 @@ describe("NewsSearchProvider", () => {
           </item>`),
       ),
     );
-
     const response = await new NewsSearchProvider().search({
       query: "world",
       domains: ["reuters.com"],
     });
-
     expect(response.results.map((result) => result.title)).toEqual(["Allowed"]);
   });
-
   test("falls back to Google News RSS when Bing fails", async () => {
     mockFetch(async (input) => {
       const url = String(input);
@@ -92,18 +80,15 @@ describe("NewsSearchProvider", () => {
           </item>`),
       );
     });
-
     const response = await new NewsSearchProvider().search({
       query: "central banks",
       domains: ["reuters.com"],
     });
-
     expect(response.results).toHaveLength(1);
     expect(response.results[0]?.title).toBe("Central banks hold rates");
     expect(response.results[0]?.source).toBe("www.reuters.com");
     expect(response.results[0]?.snippet).toBe("Policy decision explained.");
   });
-
   test("respects recency and limit", async () => {
     const now = Date.now();
     const item = (title: string, date: string) => `
@@ -122,20 +107,16 @@ describe("NewsSearchProvider", () => {
         ),
       ),
     );
-
     const response = await new NewsSearchProvider().search({
       query: "world",
       recency: "week",
       limit: 1,
     });
-
     expect(response.results).toHaveLength(1);
     expect(response.results[0]?.title).toBe("fresh-1");
   });
-
   test("throws when both feeds fail", async () => {
     mockFetch(async () => new Response("down", { status: 503 }));
-
     await expect(new NewsSearchProvider().search({ query: "x" })).rejects.toThrow(
       /news search failed/,
     );

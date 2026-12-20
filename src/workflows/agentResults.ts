@@ -1,7 +1,5 @@
 import type { AgentRunResult } from "../agents/Agent.ts";
 import type { ReportSource } from "../domain/reports/ReportRepository.ts";
-
-/** Walks an agent run and gathers every search source it touched. */
 export function collectSources(result: AgentRunResult): ReportSource[] {
   const sources: ReportSource[] = [];
   for (const step of result.steps) {
@@ -34,15 +32,12 @@ export function collectSources(result: AgentRunResult): ReportSource[] {
   }
   return sources;
 }
-
-/** Walks an agent run and gathers every query/question it passed to a tool. */
 export function collectQueries(result: AgentRunResult): string[] {
   const queries: string[] = [];
   for (const step of result.steps) {
     for (const invocation of step.invocations) {
       const query = invocation.args.query ?? invocation.args.question;
       if (typeof query === "string" && query.trim()) queries.push(query.trim());
-
       // Code mode reports the queries made inside the sandbox.
       const recorded = (invocation.result as { queries?: unknown } | undefined)?.queries;
       if (Array.isArray(recorded)) {

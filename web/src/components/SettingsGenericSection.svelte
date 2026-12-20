@@ -1,37 +1,28 @@
-<script lang="ts">
-  import { Button, Icon, Select, Switch, TextFieldOutlined } from "m3-svelte";
+<script lang="ts">  import { Button, Icon, Select, Switch, TextFieldOutlined } from "m3-svelte";
   import iconSave from "@ktibow/iconset-material-symbols/save";
   import iconUndo from "@ktibow/iconset-material-symbols/undo";
   import type { SettingInfo } from "../lib/api";
   import SecretField from "./SecretField.svelte";
   import SettingRow from "./SettingRow.svelte";
   import SettingsSection from "./SettingsSection.svelte";
-
   interface Props {
     group: string;
     id: string;
     settings: SettingInfo[];
-    /** Unsaved values keyed by setting key (owned by the view). */
     drafts: Record<string, string>;
-    /** Setting currently being written, if any. */
     busy: string | null;
     onsave: (setting: SettingInfo) => void;
-    /** Asks the view to confirm and reset the stored value. */
     onclear: (setting: SettingInfo) => void;
     ontoggle: (setting: SettingInfo, checked: boolean) => void;
     onchoose: (setting: SettingInfo, event: Event) => void;
   }
-
   let { group, id, settings, drafts, busy, onsave, onclear, ontoggle, onchoose }: Props = $props();
-
   function draftOf(setting: SettingInfo): string {
     return drafts[setting.key] ?? "";
   }
-
   function canSave(setting: SettingInfo): boolean {
     return setting.source !== "env" && draftOf(setting) !== (setting.value ?? "") && busy === null;
   }
-
   function placeholder(setting: SettingInfo): string {
     if (setting.kind === "secret") return setting.configured ? "•••••• (set)" : "Not set";
     return setting.defaultValue ?? "";
@@ -110,10 +101,4 @@
   {/each}
 </SettingsSection>
 
-<style>
-  .buttons {
-    display: flex;
-    align-items: center;
-    gap: var(--space-small);
-  }
-</style>
+

@@ -1,18 +1,11 @@
 import { ValidationError } from "../../core/errors.ts";
 import type { WorkflowInputKind } from "../../core/workflow/inputs.ts";
 import type { Topic } from "../../domain/topics/TopicRepository.ts";
-
-/**
- * Topics as workflow context: the configured value pins the topic ids a run
- * covers. Resolution drops muted topics and expands to every active topic
- * when nothing is pinned.
- */
 export function createTopicsInputKind(): WorkflowInputKind<string[], Topic[]> {
   return {
     id: "topics",
     title: "Topics",
     context: true,
-
     parse(value, spec, deps, { requireFilled }) {
       const ids = topicIds(value, spec.id);
       const known = new Set(deps.topics.list().map((topic) => topic.id));
@@ -25,7 +18,6 @@ export function createTopicsInputKind(): WorkflowInputKind<string[], Topic[]> {
       }
       return unique;
     },
-
     resolve(value, _spec, deps, { contextId }) {
       const active = deps.topics.listActive(contextId);
       // No configured value means every active topic; an empty list means none.
@@ -35,7 +27,6 @@ export function createTopicsInputKind(): WorkflowInputKind<string[], Topic[]> {
     },
   };
 }
-
 function topicIds(value: unknown, field: string): string[] {
   if (value === undefined) return [];
   if (!Array.isArray(value)) throw new ValidationError(`"${field}" must be an array`);

@@ -1,32 +1,25 @@
 import { NotFoundError } from "../../core/errors.ts";
 import { parseJsonObject } from "../../core/json.ts";
 import type { SqliteDatabase } from "../../infra/db/SqliteDatabase.ts";
-
+import { all, get, run, Where } from "../../infra/db/sql.ts";
 export type TriggerKind = "schedule" | "matrix" | "manual";
 export type WorkflowRunStatus = "running" | "succeeded" | "failed" | "skipped" | "cancelled";
-
-/** One execution of a workflow: what started it, what it produced, how it ended. */
 export interface WorkflowRun {
   id: string;
   workflow: string;
   contextId: string;
   trigger: TriggerKind;
-  /** Trigger-specific origin, e.g. `{ jobId }` or `{ channel, sender, eventId }`. */
   triggerDetail: Record<string, unknown>;
   status: WorkflowRunStatus;
   input: Record<string, unknown>;
   output?: unknown;
   error?: string;
-  /** Provider cost report for the run (JSON), when anything metered was used. */
   cost?: unknown;
-  /** Workflow progress (JSON) so a restarted runner can resume where it stopped. */
   checkpoint?: unknown;
   startedAt: number;
   finishedAt?: number;
 }
-
 export interface CreateWorkflowRunInput {
-  /** Defaults to a fresh uuid; the id doubles as the run's correlation id. */
   id?: string;
   workflow: string;
   contextId: string;
@@ -34,14 +27,11 @@ export interface CreateWorkflowRunInput {
   triggerDetail?: Record<string, unknown>;
   input?: Record<string, unknown>;
 }
-
 export interface ListWorkflowRunsOptions {
   contextId?: string;
   workflow?: string;
   limit?: number;
 }
-
-/** Storage-agnostic run store; swap the implementation without touching consumers. */
 export interface WorkflowRunStore {
   create(input: CreateWorkflowRunInput): WorkflowRun;
   get(id: string): WorkflowRun;
@@ -51,14 +41,10 @@ export interface WorkflowRunStore {
     id: string,
     patch: { status: WorkflowRunStatus; output?: unknown; error?: string; cost?: unknown },
   ): WorkflowRun;
-  /** Persists a workflow progress checkpoint (JSON) for restart-safe resume. */
   saveCheckpoint(id: string, checkpoint: unknown): void;
-  /** Marks every still-running run as failed; used at boot after a restart. */
   failRunning(error: string): number;
-  /** Removes the run record; artifacts are handled by the caller. */
   remove(id: string): WorkflowRun;
 }
-
 interface RunRow {
   id: string;
   workflow: string;
@@ -74,12 +60,10 @@ interface RunRow {
   started_at: number;
   finished_at: number | null;
 }
-
 export class WorkflowRunRepository implements WorkflowRunStore {
   constructor(private readonly db: SqliteDatabase) {}
-
   create(input: CreateWorkflowRunInput): WorkflowRun {
-    const run: WorkflowRun = {
+    const record: WorkflowRun = {
       id: input.id ?? crypto.randomUUID(),
       workflow: input.workflow,
       contextId: input.contextId,
@@ -89,112 +73,82 @@ export class WorkflowRunRepository implements WorkflowRunStore {
       input: input.input ?? {},
       startedAt: Date.now(),
     };
-
-    this.db.raw
-      .query(
-        `INSERT INTO workflow_runs
-           (id, workflow, context_id, trigger, trigger_detail, status, input, started_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      )
-      .run(
-        run.id,
-        run.workflow,
-        run.contextId,
-        run.trigger,
-        JSON.stringify(run.triggerDetail),
-        run.status,
-        JSON.stringify(run.input),
-        run.startedAt,
-      );
-
-    return run;
+    run(
+      this.db,
+      `INSERT INTO workflow_runs
+         (id, workflow, context_id, trigger, trigger_detail, status, input, started_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      record.id,
+      record.workflow,
+      record.contextId,
+      record.trigger,
+      JSON.stringify(record.triggerDetail),
+      record.status,
+      JSON.stringify(record.input),
+      record.startedAt,
+    );
+    return record;
   }
-
   get(id: string): WorkflowRun {
-    const row = this.db.raw
-      .query<RunRow, [string]>("SELECT * FROM workflow_runs WHERE id = ?")
-      .get(id);
+    const row = get<RunRow>(this.db, "SELECT * FROM workflow_runs WHERE id = ?", id);
     if (!row) throw new NotFoundError(`Workflow run ${id} not found`);
     return toRun(row);
   }
-
   list(options: ListWorkflowRunsOptions = {}): WorkflowRun[] {
-    const conditions: string[] = [];
-    const params: Array<string | number> = [];
-
-    if (options.contextId) {
-      conditions.push("context_id = ?");
-      params.push(options.contextId);
-    }
-    if (options.workflow) {
-      conditions.push("workflow = ?");
-      params.push(options.workflow);
-    }
-
+    const where = new Where().eq("context_id", options.contextId).eq("workflow", options.workflow);
     const limit = Math.min(Math.max(Math.floor(options.limit ?? 50), 1), 500);
-    params.push(limit);
-    const where = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
-
-    const rows = this.db.raw
-      .query<RunRow, Array<string | number>>(
-        `SELECT * FROM workflow_runs ${where} ORDER BY started_at DESC, rowid DESC LIMIT ?`,
-      )
-      .all(...params);
-    return rows.map(toRun);
+    return all<RunRow>(
+      this.db,
+      `SELECT * FROM workflow_runs${where.sql} ORDER BY started_at DESC, rowid DESC LIMIT ?`,
+      ...where.params,
+      limit,
+    ).map(toRun);
   }
-
   latest(contextId?: string): WorkflowRun | null {
     return this.list({ contextId, limit: 1 })[0] ?? null;
   }
-
   finish(
     id: string,
     patch: { status: WorkflowRunStatus; output?: unknown; error?: string; cost?: unknown },
   ): WorkflowRun {
-    const result = this.db.raw
-      .query(
-        `UPDATE workflow_runs
-         SET status = ?, output = ?, error = ?, cost = ?, finished_at = ?
-         WHERE id = ?`,
-      )
-      .run(
-        patch.status,
-        patch.output === undefined ? null : JSON.stringify(patch.output ?? null),
-        patch.error ?? null,
-        patch.cost === undefined ? null : JSON.stringify(patch.cost ?? null),
-        Date.now(),
-        id,
-      );
+    const result = run(
+      this.db,
+      `UPDATE workflow_runs
+       SET status = ?, output = ?, error = ?, cost = ?, finished_at = ?
+       WHERE id = ?`,
+      patch.status,
+      patch.output === undefined ? null : JSON.stringify(patch.output ?? null),
+      patch.error ?? null,
+      patch.cost === undefined ? null : JSON.stringify(patch.cost ?? null),
+      Date.now(),
+      id,
+    );
     if (result.changes === 0) throw new NotFoundError(`Workflow run ${id} not found`);
     return this.get(id);
   }
-
-  /** Persists a workflow progress checkpoint (JSON) for restart-safe resume. */
   saveCheckpoint(id: string, checkpoint: unknown): void {
-    const result = this.db.raw
-      .query("UPDATE workflow_runs SET checkpoint = ? WHERE id = ?")
-      .run(JSON.stringify(checkpoint ?? null), id);
+    const result = run(
+      this.db,
+      "UPDATE workflow_runs SET checkpoint = ? WHERE id = ?",
+      JSON.stringify(checkpoint ?? null),
+      id,
+    );
     if (result.changes === 0) throw new NotFoundError(`Workflow run ${id} not found`);
   }
-
-  /** Marks every still-running run as failed; used at boot after a restart. */
   failRunning(error: string): number {
-    const result = this.db.raw
-      .query(
-        "UPDATE workflow_runs SET status = 'failed', error = ?, finished_at = ? WHERE status = 'running'",
-      )
-      .run(error, Date.now());
-    return result.changes;
+    return run(
+      this.db,
+      "UPDATE workflow_runs SET status = 'failed', error = ?, finished_at = ? WHERE status = 'running'",
+      error,
+      Date.now(),
+    ).changes;
   }
-
-  /** Removes the run record; artifacts are handled by the caller. */
   remove(id: string): WorkflowRun {
-    const run = this.get(id);
-    this.db.raw.query("DELETE FROM workflow_runs WHERE id = ?").run(id);
-    return run;
+    const record = this.get(id);
+    run(this.db, "DELETE FROM workflow_runs WHERE id = ?", id);
+    return record;
   }
 }
-
 function toRun(row: RunRow): WorkflowRun {
   return {
     id: row.id,
@@ -212,5 +166,3 @@ function toRun(row: RunRow): WorkflowRun {
     finishedAt: row.finished_at ?? undefined,
   };
 }
-
-

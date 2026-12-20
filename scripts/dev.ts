@@ -1,23 +1,10 @@
-/**
- * Dev supervisor: restarts a fresh Bun process whenever a source file changes.
- *
- * `bun --watch` reloads in the same process and leaks directory descriptors
- * with every reload (oven-sh/bun#40907). Once the descriptor table crosses
- * macOS's OPEN_MAX (10240), piped `Bun.spawn` calls — code mode, TTS
- * conversion — start failing with EBADF. A new process per restart reclaims
- * the descriptors, so long editing sessions stay healthy.
- */
 import { readdirSync, statSync, watch } from "node:fs";
 import { dirname, extname, join, resolve } from "node:path";
-
 const root = resolve(import.meta.dir, "..");
 const entry = process.argv[2] ?? join("src", "index.ts");
 const entryPath = resolve(root, entry);
 const watchDir = dirname(entryPath);
-
-/** Only actual source files restart the server; payloads and temp files never do. */
 const SOURCE_EXTENSIONS = new Set([".ts", ".tsx", ".json"]);
-
 function isSourceChange(path: string): boolean {
   const normalized = path.replace(/\\/g, "/");
   if (/(^|\/)data(\/|$)/.test(normalized)) return false;
@@ -27,13 +14,7 @@ function isSourceChange(path: string): boolean {
   if (base.endsWith(".test.ts") || base.endsWith(".spec.ts")) return false;
   return SOURCE_EXTENSIONS.has(extname(base).toLowerCase());
 }
-
-/**
- * File contents as `size:mtime`; watch events also fire on last-access updates
- * (enabled on some Windows setups), so only a changed fingerprint restarts.
- */
 const fingerprints = new Map<string, string>();
-
 function fingerprint(path: string): string | undefined {
   try {
     const stat = statSync(path);
@@ -42,12 +23,10 @@ function fingerprint(path: string): string | undefined {
     return undefined;
   }
 }
-
 function seed(path: string): void {
   const value = fingerprint(path);
   if (value !== undefined) fingerprints.set(path, value);
 }
-
 function seedTree(dir: string): void {
   let entries;
   try {
@@ -64,7 +43,6 @@ function seedTree(dir: string): void {
     }
   }
 }
-
 function contentChanged(path: string): boolean {
   const next = fingerprint(path);
   const previous = fingerprints.get(path);
@@ -75,10 +53,8 @@ function contentChanged(path: string): boolean {
   fingerprints.set(path, next);
   return previous !== undefined && previous !== next;
 }
-
 let child: Bun.Subprocess | undefined;
 let restartTimer: ReturnType<typeof setTimeout> | undefined;
-
 function start(): void {
   const proc = Bun.spawn({
     cmd: [process.execPath, entry],
@@ -92,7 +68,6 @@ function start(): void {
     if (code !== 0 && code !== null) console.error(`[dev] server exited with code ${code}`);
   });
 }
-
 function restart(reason: string): void {
   if (restartTimer) clearTimeout(restartTimer);
   restartTimer = setTimeout(() => {
@@ -103,7 +78,6 @@ function restart(reason: string): void {
     start();
   }, 250);
 }
-
 seedTree(watchDir);
 console.log(`[dev] watching ${watchDir}`);
 watch(watchDir, { recursive: true }, (_event, filename) => {
@@ -112,7 +86,6 @@ watch(watchDir, { recursive: true }, (_event, filename) => {
   if (!contentChanged(full)) return;
   restart(`source changed (${filename})`);
 });
-
 const envPath = join(root, ".env");
 seed(envPath);
 try {
@@ -126,5 +99,4 @@ try {
 } catch {
   // No .env file; the environment comes from the shell.
 }
-
 start();

@@ -1,16 +1,12 @@
-<script lang="ts">
-  import type { TimelineEvent } from "../lib/api";
+<script lang="ts">  import type { TimelineEvent } from "../lib/api";
   import { formatEventWhen } from "../lib/timeline";
-
   interface Props {
     id: string;
     events: TimelineEvent[];
-    /** Viewport coordinates; fixed-positioned so scroll boxes cannot clip it. */
     x: number;
     y: number;
     above: boolean;
   }
-
   let { id, events, x, y, above }: Props = $props();
 </script>
 
@@ -67,52 +63,19 @@
     pointer-events: none;
   }
 
-  .timeline-popover.above {
-    transform: translateY(-100%);
-  }
+  .timeline-popover.above { transform: translateY(-100%); }
 
-  .popover-event {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-small);
-  }
+  .popover-event { display: flex; flex-direction: column; gap: var(--space-small); }
 
-  .popover-event + .popover-event {
-    margin-top: var(--space-small);
-    padding-top: var(--space-small);
-    border-top: 1px solid var(--m3c-outline-variant);
-  }
+  .popover-event + .popover-event { margin-top: var(--space-small); padding-top: var(--space-small); border-top: 1px solid var(--m3c-outline-variant); }
 
-  .popover-head {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: var(--space-small);
-  }
+  .popover-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-small); }
 
-  .popover-title {
-    font-size: var(--font-medium);
-    font-weight: 600;
-    line-height: 1.35;
-  }
+  .popover-title { font-size: var(--font-medium); font-weight: 600; line-height: 1.35; }
 
-  .popover-when {
-    flex: none;
-    color: var(--m3c-on-surface-variant);
-    font-size: var(--font-small);
-    white-space: nowrap;
-  }
+  .popover-when { flex: none; color: var(--m3c-on-surface-variant); font-size: var(--font-small); white-space: nowrap; }
 
-  .popover-description {
-    color: var(--m3c-on-surface-variant);
-    font-size: var(--font-medium);
-    white-space: pre-wrap;
-  }
+  .popover-description { color: var(--m3c-on-surface-variant); font-size: var(--font-medium); white-space: pre-wrap; }
 
-  .popover-tags {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-large);
-    margin-top: 0;
-  }
+  .popover-tags { display: flex; flex-wrap: wrap; gap: var(--space-large); margin-top: 0; }
 </style>

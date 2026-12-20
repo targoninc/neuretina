@@ -7,7 +7,6 @@ export interface DomainEvent<T = unknown> {
   correlationId?: string;
   payload: T;
 }
-
 export interface EventInput<T = unknown> {
   topic: string;
   payload: T;
@@ -16,5 +15,4 @@ export interface EventInput<T = unknown> {
   ts?: number;
   id?: string;
 }
-
 export type EventHandler = (event: DomainEvent) => unknown;

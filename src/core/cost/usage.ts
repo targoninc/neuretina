@@ -1,8 +1,3 @@
-/**
- * USD a provider reported in a response's usage object. Covers the shapes in
- * the wild: OpenAI-style `cost.total_cost`, a flat `total_cost`, a numeric
- * `cost`, and Perplexity's per-request `request_cost`.
- */
 export function reportedCostUsd(usage: unknown): number | undefined {
   if (!usage || typeof usage !== "object") return undefined;
   const record = usage as Record<string, unknown>;

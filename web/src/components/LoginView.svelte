@@ -1,16 +1,12 @@
-<script lang="ts">
-  import { Button, Icon } from "m3-svelte";
+<script lang="ts">  import { Button, Icon } from "m3-svelte";
   import iconLock from "@ktibow/iconset-material-symbols/lock";
   import { authState } from "../lib/auth.svelte";
   import SecretField from "./SecretField.svelte";
-
   let password = $state("");
   let submitting = $state(false);
-
   // Mechanisms come from the backend; OIDC will add its own redirect flow.
   const methods = $derived(authState.status?.methods ?? []);
   const method = $derived(methods[0]?.id ?? "password");
-
   async function submit(): Promise<void> {
     if (submitting || password.length === 0) return;
     submitting = true;
@@ -51,13 +47,7 @@
 </div>
 
 <style>
-  .gate {
-    display: grid;
-    place-items: center;
-    min-height: 100dvh;
-    padding: var(--space-large);
-    background-color: var(--m3c-surface);
-  }
+  .gate { display: grid; place-items: center; min-height: 100dvh; padding: var(--space-large); background-color: var(--m3c-surface); }
 
   .panel {
     display: flex;
@@ -71,29 +61,11 @@
     box-shadow: var(--m3-elevation-1);
   }
 
-  .badge {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 2.6rem;
-    height: 2.6rem;
-    border-radius: var(--m3-shape-full);
-    background-color: var(--m3c-primary-container);
-    color: var(--m3c-on-primary-container);
-  }
+  .badge { display: inline-flex; align-items: center; justify-content: center; width: 2.6rem; height: 2.6rem; border-radius: var(--m3-shape-full); background-color: var(--m3c-primary-container); color: var(--m3c-on-primary-container); }
 
-  h1 {
-    margin: 0;
-    font-size: var(--font-large);
-    font-weight: 600;
-  }
+  h1 { margin: 0; font-size: var(--font-large); font-weight: 600; }
 
-  .panel p {
-    margin: 0;
-  }
+  .panel p { margin: 0; }
 
-  .error {
-    color: var(--m3c-error);
-    font-size: var(--font-medium);
-  }
+  .error { color: var(--m3c-error); font-size: var(--font-medium); }
 </style>

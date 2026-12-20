@@ -1,10 +1,8 @@
-<script lang="ts">
-  interface Props {
+<script lang="ts">  interface Props {
     groups: string[];
     active: string | null;
     onjump: (group: string) => void;
   }
-
   let { groups, active, onjump }: Props = $props();
 </script>
 
@@ -27,13 +25,7 @@
 </div>
 
 <style>
-  .nav-slot {
-    position: absolute;
-    left: 0;
-    top: 0;
-    bottom: 0;
-    width: 12rem;
-  }
+  .nav-slot { position: absolute; left: 0; top: 0; bottom: 0; width: 12rem; }
 
   .nav {
     position: sticky;
@@ -63,31 +55,15 @@
     cursor: pointer;
   }
 
-  .nav-item:hover {
-    background-color: var(--m3c-surface-container-high);
-  }
+  .nav-item:hover { background-color: var(--m3c-surface-container-high); }
 
-  .nav-item.active {
-    background-color: var(--m3c-secondary-container);
-    color: var(--m3c-on-secondary-container);
-  }
+  .nav-item.active { background-color: var(--m3c-secondary-container); color: var(--m3c-on-secondary-container); }
 
   @media (max-width: 720px) {
-    .nav-slot {
-      position: static;
-      width: 100%;
-    }
+    .nav-slot { position: static; width: 100%; }
 
-    .nav {
-      position: static;
-      width: 100%;
-      flex-direction: row;
-      flex-wrap: wrap;
-      padding: 0 0 var(--space-medium);
-    }
+    .nav { position: static; width: 100%; flex-direction: row; flex-wrap: wrap; padding: 0 0 var(--space-medium); }
 
-    .nav-item {
-      width: auto;
-    }
+    .nav-item { width: auto; }
   }
 </style>

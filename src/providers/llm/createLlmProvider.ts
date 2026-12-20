@@ -3,8 +3,6 @@ import {
   type LlmConnection,
 } from "../../capabilities/llm/LlmProviders.ts";
 import { OpenAiCompatibleLlmProvider } from "./OpenAiCompatibleLlmProvider.ts";
-
-/** Builds the OpenAI-compatible provider for one LLM connection. */
 export function createLlmProvider(
   connection: LlmConnection,
   sessionId: string,

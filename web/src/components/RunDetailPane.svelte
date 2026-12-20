@@ -1,5 +1,4 @@
-<script lang="ts">
-  import { Button, Chip, Icon, ListItem } from "m3-svelte";
+<script lang="ts">  import { Button, Chip, Icon, ListItem } from "m3-svelte";
   import iconChevronRight from "@ktibow/iconset-material-symbols/chevron-right";
   import iconPayments from "@ktibow/iconset-material-symbols/payments";
   import iconSchedule from "@ktibow/iconset-material-symbols/schedule";
@@ -12,7 +11,6 @@
   import Pane from "./Pane.svelte";
   import RunStatusIcon from "./RunStatusIcon.svelte";
   import StatusFeedPanel from "./StatusFeed.svelte";
-
   interface Props {
     run: WorkflowRunDetail | null;
     deliveries: DeliveryRecord[];
@@ -22,9 +20,7 @@
     oncancel: () => void;
     onopenartifact: (artifact: ArtifactInfo) => void;
   }
-
   let { run, deliveries, deleting, cancelling, ondelete, oncancel, onopenartifact }: Props = $props();
-
   const artifacts = $derived(run ? run.artifacts.filter((artifact) => !isReportContainer(artifact)) : []);
 </script>
 
@@ -105,55 +101,21 @@
 </Pane>
 
 <style>
-  .subhead {
-    padding-inline: var(--space-large);
-  }
+  .subhead { padding-inline: var(--space-large); }
 
-  .preview {
-    margin: 0 0 var(--space-large);
-    overflow-wrap: anywhere;
-  }
+  .preview { margin: 0 0 var(--space-large); overflow-wrap: anywhere; }
 
-  .delivery {
-    display: flex;
-    align-items: flex-start;
-    gap: var(--space-small);
-    padding: var(--space-small) var(--space-large);
-  }
+  .delivery { display: flex; align-items: flex-start; gap: var(--space-small); padding: var(--space-small) var(--space-large); }
 
-  .delivery-info {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-small);
-    min-width: 0;
-    flex: 1 1 auto;
-  }
+  .delivery-info { display: flex; flex-direction: column; gap: var(--space-small); min-width: 0; flex: 1 1 auto; }
 
-  .delivery-channel {
-    @apply --m3-body-medium;
-    overflow-wrap: anywhere;
-  }
+  .delivery-channel { @apply --m3-body-medium; overflow-wrap: anywhere; }
 
-  .delivery-error {
-    @apply --m3-body-small;
-    color: var(--m3c-on-surface-variant);
-    overflow-wrap: anywhere;
-  }
+  .delivery-error { @apply --m3-body-small; color: var(--m3c-on-surface-variant); overflow-wrap: anywhere; }
 
-  .delivery-kind {
-    @apply --m3-body-small;
-    flex: none;
-  }
+  .delivery-kind { @apply --m3-body-small; flex: none; }
 
-  .delivery-status[data-status="sent"] {
-    border-color: transparent;
-    background-color: var(--m3c-success-container);
-    color: var(--m3c-on-success-container);
-  }
+  .delivery-status[data-status="sent"] { border-color: transparent; background-color: var(--m3c-success-container); color: var(--m3c-on-success-container); }
 
-  .delivery-status[data-status="failed"] {
-    border-color: transparent;
-    background-color: var(--m3c-warning-container);
-    color: var(--m3c-on-warning-container);
-  }
+  .delivery-status[data-status="failed"] { border-color: transparent; background-color: var(--m3c-warning-container); color: var(--m3c-on-warning-container); }
 </style>

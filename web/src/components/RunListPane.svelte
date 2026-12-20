@@ -1,5 +1,4 @@
-<script lang="ts">
-  import { ListItem } from "m3-svelte";
+<script lang="ts">  import { ListItem } from "m3-svelte";
   import type { WorkflowInfo, WorkflowRunInfo } from "../lib/api";
   import { clock } from "../lib/clock.svelte";
   import { formatRelativeTime } from "../lib/format";
@@ -7,14 +6,12 @@
   import DataList from "./DataList.svelte";
   import Pane from "./Pane.svelte";
   import RunStatusIcon from "./RunStatusIcon.svelte";
-
   interface Props {
     workflow: WorkflowInfo | null;
     runs: WorkflowRunInfo[];
     selectedRunId: string | null;
     onopen: (id: string) => void;
   }
-
   let { workflow, runs, selectedRunId, onopen }: Props = $props();
 </script>
 

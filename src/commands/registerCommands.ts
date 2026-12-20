@@ -6,7 +6,7 @@ import { ValidationError, NotFoundError, errorMessage } from "../core/errors.ts"
 import type { EventBus } from "../core/events/EventBus.ts";
 import type { Logger } from "../core/logger.ts";
 import { markdownToHtml } from "../core/markdown.ts";
-import { buildReportMessage } from "../domain/reports/reportMessage.ts";
+import { storedReportMessage } from "../domain/reports/reportMessage.ts";
 import { Scheduler } from "../core/scheduler/Scheduler.ts";
 import {
   deliveryTargetForKind,
@@ -16,6 +16,7 @@ import {
 import type { WorkflowInputRegistry } from "../core/workflow/inputs.ts";
 import type { WorkflowRegistry, Workflow } from "../core/workflow/Workflow.ts";
 import type { TextToSpeechProvider } from "../capabilities/tts/TtsProvider.ts";
+import { speechReadyDetail } from "../core/media.ts";
 import type { StatusHub } from "../core/status/StatusHub.ts";
 import type { ArtifactStore } from "../domain/artifacts/ArtifactRepository.ts";
 import type { ReportStore } from "../domain/reports/ReportRepository.ts";
@@ -47,7 +48,6 @@ import {
 } from "../capabilities/connections.ts";
 import {
   DECISION_PROVIDER_PRESETS,
-  decisionModelEndpoint,
   type DecisionModelConnection,
 } from "../capabilities/decision/DecisionProviders.ts";
 import {
@@ -66,24 +66,30 @@ import {
 } from "../capabilities/llm/LlmProviders.ts";
 import { createSearchProvider } from "../providers/search/createSearchProvider.ts";
 import { createFinanceProvider } from "../providers/finance/createFinanceProvider.ts";
-import { exchangeYahooCode, yahooAuthorizeUrl } from "../providers/finance/YahooOAuth.ts";
+import {
+  exchangeYahooCode,
+  withYahooTokens,
+  yahooAuthorizeUrl,
+} from "../providers/finance/YahooOAuth.ts";
 import { createLlmProvider } from "../providers/llm/createLlmProvider.ts";
 import { isVerifiable } from "../core/verifiable.ts";
-import { SystemOneDecisionModel } from "../providers/decision/SystemOneDecisionModel.ts";
+import { systemOneDecisionModel } from "../providers/decision/SystemOneDecisionModel.ts";
 import { DataTransfer } from "./dataTransfer.ts";
 import {
   asOptionalRecord,
   asRecord,
   clampNumber,
   idOf,
+  limitOf,
+  optionalBoolean,
   optionalString,
+  optionalStringArray,
   publish,
   publishDeliveryUpdated,
   publishUserWorkflowChanged,
   removeRunArtifacts,
   requireString,
 } from "./helpers.ts";
-
 export interface CommandDeps {
   config: AppConfig;
   bus: EventBus;
@@ -95,10 +101,8 @@ export interface CommandDeps {
   topics: TopicStore;
   reports: ReportStore;
   jobs: JobStore;
-  /** Dated events extracted from reports. */
   events: EventStore;
   workflows: WorkflowRegistry;
-  /** Core (built-in) workflow instances by id; customizations are rows under the same id. */
   coreWorkflows: ReadonlyMap<string, Workflow>;
   scheduler: Scheduler;
   delivery: DeliveryRouter;
@@ -107,13 +111,10 @@ export interface CommandDeps {
   tts: TextToSpeechProvider;
   statuses: StatusHub;
   settings: SettingsService;
-  /** Registered workflow input kinds; validation flows through them. */
   inputKinds: WorkflowInputRegistry;
 }
-
 export function registerCommands(router: CommandRouter, deps: CommandDeps): void {
   const { bus, logger, contexts, runs, runner, artifacts, topics, reports, jobs, events, workflows, coreWorkflows, scheduler, statuses, settings, config, delivery, deliveries, userWorkflows, inputKinds } = deps;
-
   router.register("config.get", () => {
     const matrixChannel = deliveries
       .channels()
@@ -124,7 +125,8 @@ export function registerCommands(router: CommandRouter, deps: CommandDeps): void
         : undefined;
     const llm =
       activeLlmConnection(config.llmProviders, config.llmProvider) ?? DEFAULT_LLM_CONNECTION;
-
+    const qwen = config.tts.provider !== "elevenlabs";
+    const selectedTts = qwen ? config.qwenTts : config.elevenlabs;
     return {
       integrations: { ...configStatus(config), matrix: Boolean(matrixChannel) },
       defaults: config.defaults,
@@ -132,41 +134,25 @@ export function registerCommands(router: CommandRouter, deps: CommandDeps): void
       llm: { provider: llm.provider, model: llm.model, baseUrl: llm.baseUrl },
       tts: {
         provider: config.tts.provider,
-        baseUrl:
-          config.tts.provider === "elevenlabs"
-            ? config.elevenlabs.baseUrl
-            : config.qwenTts.baseUrl,
-        model:
-          config.tts.provider === "elevenlabs"
-            ? config.elevenlabs.modelId
-            : config.qwenTts.model,
-        voiceId:
-          config.tts.provider === "elevenlabs"
-            ? config.elevenlabs.voiceId
-            : config.qwenTts.voiceId,
-        outputFormat:
-          config.tts.provider === "elevenlabs"
-            ? config.elevenlabs.outputFormat
-            : config.qwenTts.outputFormat,
+        baseUrl: selectedTts.baseUrl,
+        model: qwen ? config.qwenTts.model : config.elevenlabs.modelId,
+        voiceId: selectedTts.voiceId,
+        outputFormat: selectedTts.outputFormat,
       },
       matrix: { roomId },
       bluesky: { pdsUrl: config.bluesky.pdsUrl },
     };
   });
-
   router.register("settings.list", () => settings.list());
-
   // Edits land in the SQLite key/value store; a `.env` value always wins
   // (settings.list marks those rows as overridden).
   router.register("settings.set", (payload) => {
     const record = asRecord(payload);
     return settings.set(requireString(record, "key"), record.value);
   });
-
   router.register("settings.clear", (payload) => {
     return settings.clear(requireString(asRecord(payload), "key"));
   });
-
   // Live pre-flight for a provider connection: a stored connection by id, or
   // the unsaved form values from its settings section.
   registerConnectionVerify<LlmConnection>(router, {
@@ -176,25 +162,17 @@ export function registerCommands(router: CommandRouter, deps: CommandDeps): void
     stored: () => config.llmProviders,
     build: (connection) => createLlmProvider(connection, crypto.randomUUID()),
   });
-
   registerConnectionVerify<DecisionModelConnection>(router, {
     command: "decision.model.verify",
     noun: "Decision model",
     presets: DECISION_PROVIDER_PRESETS,
     stored: () => config.decisionModels,
     build: (connection) => {
-      const endpoint = decisionModelEndpoint(connection);
-      if (!endpoint) throw new ValidationError("The decision-model connection is incomplete");
-      return new SystemOneDecisionModel({
-        id: connection.id,
-        provider: DECISION_PROVIDER_PRESETS[connection.provider]?.label ?? connection.provider,
-        model: connection.model,
-        endpoint,
-        ...(connection.apiKey ? { apiKey: connection.apiKey } : {}),
-      });
+      const model = systemOneDecisionModel(connection);
+      if (!model) throw new ValidationError("The decision-model connection is incomplete");
+      return model;
     },
   });
-
   registerConnectionVerify<SearchConnection>(router, {
     command: "search.provider.verify",
     noun: "Search provider",
@@ -205,7 +183,6 @@ export function registerCommands(router: CommandRouter, deps: CommandDeps): void
         defaultLimit: config.defaults.searchResultsPerProvider,
       }),
   });
-
   registerConnectionVerify<FinanceConnection>(router, {
     command: "finance.provider.verify",
     noun: "Finance provider",
@@ -219,7 +196,6 @@ export function registerCommands(router: CommandRouter, deps: CommandDeps): void
         },
       }),
   });
-
   router.register("finance.yahoo.oauth.authorize", (payload) => {
     const record = asRecord(payload);
     const id = requireString(record, "id");
@@ -232,26 +208,17 @@ export function registerCommands(router: CommandRouter, deps: CommandDeps): void
     }
     return { url: yahooAuthorizeUrl(config.yahoo.clientId, state) };
   });
-
   router.register("finance.yahoo.oauth.callback", async (payload) => {
     const record = asRecord(payload);
     const id = requireString(record, "id");
     requireYahooFinanceConnection(id);
     const tokens = await exchangeYahooCode(config.yahoo, requireString(record, "code"));
     const next = config.financeProviders.map((connection) =>
-      connection.id === id
-        ? {
-            ...connection,
-            accessToken: tokens.accessToken,
-            ...(tokens.refreshToken ? { refreshToken: tokens.refreshToken } : {}),
-            expiresAt: tokens.expiresAt,
-          }
-        : connection,
+      connection.id === id ? withYahooTokens(connection, tokens) : connection,
     );
     settings.set("FINANCE_PROVIDERS", JSON.stringify(next));
     return { ok: true };
   });
-
   function requireYahooFinanceConnection(id: string): FinanceConnection {
     const connection = (Array.isArray(config.financeProviders) ? config.financeProviders : []).find(
       (entry) => entry.id === id,
@@ -261,9 +228,7 @@ export function registerCommands(router: CommandRouter, deps: CommandDeps): void
     }
     return connection;
   }
-
   router.register("topic.list", (payload) => topics.list(optionalString(asRecord(payload), "contextId")));
-
   router.register("topic.create", (payload, context) => {
     const record = asRecord(payload);
     const topic = topics.add({
@@ -274,12 +239,10 @@ export function registerCommands(router: CommandRouter, deps: CommandDeps): void
     publish(bus, "topic.created", { id: topic.id, name: topic.name, description: topic.description, muted: topic.muted }, context);
     return topic;
   });
-
   router.register("topic.update", (payload, context) => {
     const record = asRecord(payload);
     const id = idOf(payload);
     const patch: { name?: string; description?: string; muted?: boolean } = {};
-
     if (record.name !== undefined) patch.name = requireString(record, "name");
     if (record.description !== undefined) {
       if (typeof record.description !== "string") {
@@ -287,26 +250,17 @@ export function registerCommands(router: CommandRouter, deps: CommandDeps): void
       }
       patch.description = record.description;
     }
-    if (record.muted !== undefined) {
-      if (typeof record.muted !== "boolean") {
-        throw new ValidationError(`"muted" must be a boolean`);
-      }
-      patch.muted = record.muted;
-    }
-
+    if (record.muted !== undefined) patch.muted = optionalBoolean(record, "muted");
     const topic = topics.update(id, patch);
     publish(bus, "topic.updated", { id: topic.id, name: topic.name, description: topic.description, muted: topic.muted }, context);
     return topic;
   });
-
   router.register("topic.delete", (payload, context) => {
     const topic = topics.remove(idOf(payload));
     publish(bus, "topic.deleted", { id: topic.id, name: topic.name }, context);
     return { ok: true };
   });
-
   router.register("job.list", () => jobs.list());
-
   router.register("job.create", (payload, context) => {
     const record = asRecord(payload);
     const input: CreateJobInput = {
@@ -316,49 +270,38 @@ export function registerCommands(router: CommandRouter, deps: CommandDeps): void
       workflow: requireString(record, "workflow"),
       contextId: optionalString(record, "contextId"),
       input: asOptionalRecord(record, "input"),
-      enabled: typeof record.enabled === "boolean" ? record.enabled : undefined,
+      enabled: optionalBoolean(record, "enabled"),
     };
-
     assertJobInput(input);
     workflows.get(input.workflow);
     Scheduler.validateCron(input.cron, input.timezone);
-
     const job = jobs.create(input);
     scheduler.register(job);
     publish(bus, "job.created", { id: job.id, name: job.name, cron: job.cron, workflow: job.workflow }, context);
     return job;
   });
-
   router.register("job.update", (payload, context) => {
     const record = asRecord(payload);
     const id = idOf(payload);
-
     const patch: UpdateJobInput = {};
     if (record.name !== undefined) patch.name = requireString(record, "name");
     if (record.cron !== undefined) patch.cron = requireString(record, "cron");
     if (record.timezone !== undefined) patch.timezone = optionalString(record, "timezone");
-    if (record.enabled !== undefined) {
-      if (typeof record.enabled !== "boolean") throw new ValidationError(`"enabled" must be a boolean`);
-      patch.enabled = record.enabled;
-    }
+    if (record.enabled !== undefined) patch.enabled = optionalBoolean(record, "enabled");
     if (record.input !== undefined) patch.input = asOptionalRecord(record, "input");
-
     if (patch.cron !== undefined) Scheduler.validateCron(patch.cron, patch.timezone);
-
     const job = jobs.update(id, patch);
     if (job.enabled) scheduler.register(job);
     else scheduler.unregister(job.id);
     publish(bus, "job.updated", { id: job.id, name: job.name }, context);
     return job;
   });
-
   router.register("job.delete", (payload, context) => {
     const job = jobs.remove(idOf(payload));
     scheduler.unregister(job.id);
     publish(bus, "job.deleted", { id: job.id, name: job.name }, context);
     return { ok: true };
   });
-
   router.register("job.run", (payload) => {
     const job = jobs.get(idOf(payload));
     const runId = crypto.randomUUID();
@@ -366,7 +309,6 @@ export function registerCommands(router: CommandRouter, deps: CommandDeps): void
     void scheduler.runNow(job, runId).catch(() => undefined);
     return { started: true, jobId: job.id, workflow: job.workflow, runId };
   });
-
   router.register("context.list", () => {
     return contexts.list().map((context) => ({
       ...context,
@@ -376,7 +318,6 @@ export function registerCommands(router: CommandRouter, deps: CommandDeps): void
       artifacts: artifacts.list({ contextId: context.id, limit: 500 }).length,
     }));
   });
-
   router.register("workflow.list", () => {
     const userById = new Map(userWorkflows.list().map((workflow) => [workflow.id, workflow]));
     return workflows.list().map((info) => {
@@ -391,17 +332,14 @@ export function registerCommands(router: CommandRouter, deps: CommandDeps): void
         : info;
     });
   });
-
   router.register("workflow.run.list", (payload) => {
     const record = asRecord(payload);
-    const limit = typeof record.limit === "number" ? Math.min(Math.max(1, record.limit), 200) : 50;
     return runs.list({
       contextId: optionalString(record, "contextId"),
       workflow: optionalString(record, "workflow"),
-      limit,
+      limit: limitOf(record, 50, 200),
     });
   });
-
   router.register("workflow.run.get", (payload) => {
     const run = runs.get(idOf(payload));
     return {
@@ -409,7 +347,6 @@ export function registerCommands(router: CommandRouter, deps: CommandDeps): void
       artifacts: artifacts.list({ correlationId: run.id, limit: 100 }),
     };
   });
-
   // Deletes a run (and, on request, every artifact it produced). Artifacts
   // are collected by correlation id, so children (e.g. a report's audio) are
   // covered; removing a parent also cascades to anything referencing it.
@@ -418,22 +355,18 @@ export function registerCommands(router: CommandRouter, deps: CommandDeps): void
     const withArtifacts = record.artifacts === true;
     const run = runs.remove(requireString(record, "id"));
     statuses.removeByCorrelation(run.id);
-
     const removedArtifacts = withArtifacts
       ? removeRunArtifacts({ artifacts, bus }, run.id, context)
       : 0;
-
     publish(bus, "workflow.deleted", { correlationId: run.id, workflow: run.workflow, artifacts: removedArtifacts }, context);
     return { ok: true, runId: run.id, artifacts: removedArtifacts };
   });
-
   // Cancels an active run: the workflow stops at its next checkpoint, then
   // the run and every artifact it produced so far are deleted. The response
   // returns immediately; completion shows up as a `workflow.deleted` event.
   router.register("workflow.run.cancel", (payload, context) => {
     const id = idOf(payload);
     const run = runs.get(id);
-
     void runner
       .cancel(id)
       .then((cancelled) => {
@@ -443,9 +376,7 @@ export function registerCommands(router: CommandRouter, deps: CommandDeps): void
           if (runs.get(id).status !== "running") return;
           runs.finish(id, { status: "cancelled", output: { cancelled: true } });
         }
-
         const removedArtifacts = removeRunArtifacts({ artifacts, bus }, id, context);
-
         runs.remove(id);
         statuses.removeByCorrelation(id);
         publish(bus, "workflow.deleted", { correlationId: id, workflow: run.workflow, artifacts: removedArtifacts }, context);
@@ -453,10 +384,8 @@ export function registerCommands(router: CommandRouter, deps: CommandDeps): void
       .catch((error) => {
         logger.warn("cancelling the run failed", { runId: id, error: errorMessage(error) });
       });
-
     return { ok: true, runId: id, cancelling: true };
   });
-
   router.register("workflow.run", (payload, context) => {
     const record = asRecord(payload);
     const workflowId = workflows.get(requireString(record, "id")).definition.id;
@@ -476,13 +405,10 @@ export function registerCommands(router: CommandRouter, deps: CommandDeps): void
       .catch(() => undefined);
     return { started: true, workflow: workflowId, runId };
   });
-
   // ── User workflows ───────────────────────────────────────────────────────
   // Instances of the briefing pipeline over a chosen subset of topics; the
   // kernel registers each row as a runnable workflow on workflow.user.changed.
-
   router.register("workflow.user.list", () => userWorkflows.list().map(toUserWorkflowInfo));
-
   router.register("workflow.user.create", (payload, context) => {
     const record = asRecord(payload);
     const definition = userWorkflowTemplate(coreWorkflows);
@@ -499,11 +425,9 @@ export function registerCommands(router: CommandRouter, deps: CommandDeps): void
     publishUserWorkflowChanged(bus, "create", workflow.id, context.correlationId);
     return toUserWorkflowInfo(workflow);
   });
-
   router.register("workflow.user.update", (payload, context) => {
     const record = asRecord(payload);
     const id = idOf(payload);
-
     // No row yet: updating a registered (built-in) workflow under its own id
     // starts customizing it, so the UI needs no separate create call. The id
     // stays the workflow's id, keeping scheduled jobs and delivery channel
@@ -524,7 +448,6 @@ export function registerCommands(router: CommandRouter, deps: CommandDeps): void
       publishUserWorkflowChanged(bus, "update", workflow.id, context.correlationId);
       return toUserWorkflowInfo(workflow);
     }
-
     const patch: { name?: string; inputs?: Record<string, unknown>; stopAfter?: string | null } = {};
     if (record.name !== undefined) patch.name = requireString(record, "name");
     if (record.inputs !== undefined) {
@@ -541,15 +464,12 @@ export function registerCommands(router: CommandRouter, deps: CommandDeps): void
           ? null
           : (validateStopAfter(workflows.get(id).definition, record.stopAfter) ?? null);
     }
-
     const workflow = userWorkflows.update(id, patch);
     publishUserWorkflowChanged(bus, "update", workflow.id, context.correlationId);
     return toUserWorkflowInfo(workflow);
   });
-
   router.register("workflow.user.remove", (payload, context) => {
     const id = idOf(payload);
-
     // A core workflow survives losing its customization: scheduled jobs and
     // delivery channels reference the workflow itself, not the name/topics
     // row, so only the row is removed.
@@ -558,28 +478,21 @@ export function registerCommands(router: CommandRouter, deps: CommandDeps): void
       publishUserWorkflowChanged(bus, "delete", workflow.id, context.correlationId);
       return { ok: true };
     }
-
     if (jobs.list().some((job) => job.workflow === id)) {
       throw new ValidationError(
         `Workflow ${id} is referenced by a scheduled task; delete or reassign the scheduled task(s) first`,
       );
     }
-
     const workflow = userWorkflows.remove(id);
     deliveries.detachWorkflow(id);
     publishDeliveryUpdated(bus, "detach", context.correlationId);
     publishUserWorkflowChanged(bus, "delete", workflow.id, context.correlationId);
     return { ok: true };
   });
-
   router.register("report.list", (payload) => {
-    const record = asRecord(payload);
-    const limit = typeof record.limit === "number" ? Math.min(Math.max(1, record.limit), 200) : 50;
-    return reports.list(limit);
+    return reports.list(limitOf(asRecord(payload), 50, 200));
   });
-
   router.register("report.get", (payload) => reports.get(idOf(payload)));
-
   // The anonymous read-only link for a report: the share token is created on
   // first use. The URL is absolute when APP_URL is configured, else relative
   // so the web can prefix its own origin.
@@ -592,7 +505,6 @@ export function registerCommands(router: CommandRouter, deps: CommandDeps): void
     const path = `/reports/${encodeURIComponent(id)}?token=${encodeURIComponent(token)}`;
     return { token, url: base ? `${base}${path}` : path };
   });
-
   router.register("report.audio", (payload) => {
     const id = idOf(payload);
     const audio = reports.getAudio(id);
@@ -604,7 +516,6 @@ export function registerCommands(router: CommandRouter, deps: CommandDeps): void
       durationMs: report.audioDurationMs ?? null,
     };
   });
-
   router.register("report.delete", (payload, context) => {
     const id = idOf(payload);
     const report = reports.remove(id);
@@ -612,7 +523,6 @@ export function registerCommands(router: CommandRouter, deps: CommandDeps): void
     publish(bus, "report.deleted", { correlationId: context.correlationId, reportId: report.id }, context);
     return { ok: true, reportId: report.id };
   });
-
   // Generates speech for a stored report on demand (useful for text-only
   // briefings) and delivers it as a voice message through the report's
   // delivery channels.
@@ -622,12 +532,10 @@ export function registerCommands(router: CommandRouter, deps: CommandDeps): void
     const deliver = record.deliver !== false;
     const regenerate = record.regenerate === true;
     const report = reports.get(id);
-
     let audio = reports.getAudio(id);
     let durationMs = report.audioDurationMs;
     let generated = false;
     let audioArtifactId = report.audioArtifactId;
-
     if (!audio || regenerate) {
       const status = statuses.begin(`${context.correlationId}:tts`, "Generating voice", {
         correlationId: context.correlationId,
@@ -640,11 +548,7 @@ export function registerCommands(router: CommandRouter, deps: CommandDeps): void
         audio = { audio: speech.data, mimeType: speech.mimeType };
         durationMs = speech.durationMs;
         generated = true;
-        status.done(
-          `Speech ready (${Math.round(speech.data.byteLength / 1024)} KB${
-            speech.durationMs ? `, ${Math.round(speech.durationMs / 1000)}s` : ""
-          })`,
-        );
+        status.done(speechReadyDetail(speech.data.byteLength, speech.durationMs));
         publish(bus, "artifact.created", {
             artifactId: audioArtifactId,
             kind: "audio",
@@ -665,7 +569,6 @@ export function registerCommands(router: CommandRouter, deps: CommandDeps): void
         throw error;
       }
     }
-
     let results: DeliveryAttempt[] = [];
     let eventId: string | null = null;
     if (deliver) {
@@ -673,11 +576,7 @@ export function registerCommands(router: CommandRouter, deps: CommandDeps): void
         correlationId: context.correlationId,
       });
       try {
-        const summary = buildReportMessage(report.markdown, report.sources, {
-          appUrl: config.appUrl,
-          reportId: report.id,
-          shareToken: reports.shareToken(report.id),
-        });
+        const summary = storedReportMessage(reports, config.appUrl, report);
         // The report's workflow owns the routing: voice goes to the channels
         // assigned to the TTS output of that workflow.
         const voiceTarget = deliveryTargetForKind(
@@ -717,7 +616,6 @@ export function registerCommands(router: CommandRouter, deps: CommandDeps): void
         throw error;
       }
     }
-
     return {
       reportId: id,
       generated,
@@ -727,7 +625,6 @@ export function registerCommands(router: CommandRouter, deps: CommandDeps): void
       eventId,
     };
   });
-
   // Re-sends a stored report through the requested delivery channels: the
   // summary as formatted text, plus the audio as a voice message when one
   // exists. Without explicit channels the report workflow's attached channels
@@ -735,15 +632,10 @@ export function registerCommands(router: CommandRouter, deps: CommandDeps): void
   router.register("report.send", async (payload, context) => {
     const record = asRecord(payload);
     const id = idOf(payload);
-    const channels = optionalChannelIds(record);
+    const channels = optionalStringArray(record, "channels");
     const report = reports.get(id);
     const audio = reports.getAudio(id);
-
-    const text = buildReportMessage(report.markdown, report.sources, {
-      appUrl: config.appUrl,
-      reportId: report.id,
-      shareToken: reports.shareToken(report.id),
-    });
+    const text = storedReportMessage(reports, config.appUrl, report);
     const results = await deps.delivery.deliver({
       reportId: id,
       runId: context.correlationId,
@@ -755,14 +647,10 @@ export function registerCommands(router: CommandRouter, deps: CommandDeps): void
       audio: audio?.audio,
       audioMime: audio?.mimeType,
     });
-
     return { reportId: id, results };
   });
-
   // ── Delivery channels ────────────────────────────────────────────────────
-
   router.register("delivery.channel.list", () => deliveries.channels());
-
   router.register("delivery.channel.create", (payload, context) => {
     const record = asRecord(payload);
     assertChannelType(record.type);
@@ -774,26 +662,17 @@ export function registerCommands(router: CommandRouter, deps: CommandDeps): void
     publishDeliveryUpdated(bus, "create", context.correlationId);
     return channel;
   });
-
   router.register("delivery.channel.update", (payload, context) => {
     const record = asRecord(payload);
     const id = idOf(payload);
-
     const patch: UpdateChannelInput = {};
     if (record.name !== undefined) patch.name = requireString(record, "name");
     if (record.config !== undefined) patch.config = asOptionalRecord(record, "config");
-    if (record.enabled !== undefined) {
-      if (typeof record.enabled !== "boolean") {
-        throw new ValidationError(`"enabled" must be a boolean`);
-      }
-      patch.enabled = record.enabled;
-    }
-
+    if (record.enabled !== undefined) patch.enabled = optionalBoolean(record, "enabled");
     const channel = deliveries.updateChannel(id, patch);
     publishDeliveryUpdated(bus, "update", context.correlationId);
     return channel;
   });
-
   router.register("delivery.channel.delete", (payload, context) => {
     const channel: DeliveryChannel = deliveries.removeChannel(
       idOf(payload),
@@ -802,7 +681,6 @@ export function registerCommands(router: CommandRouter, deps: CommandDeps): void
     publishDeliveryUpdated(bus, "delete", context.correlationId);
     return { ok: true };
   });
-
   // Live check of one channel's configuration; failures are reported in the
   // result (not as an error) so the UI can show the reason inline.
   router.register("delivery.channel.verify", async (payload) => {
@@ -814,20 +692,16 @@ export function registerCommands(router: CommandRouter, deps: CommandDeps): void
       return { ok: false, detail: errorMessage(error) };
     }
   });
-
   router.register("delivery.workflows", () => deliveries.workflows());
-
   // Every channel assignment with its step-output target, for the workflow
   // editor and for overviews of what is routed where.
   router.register("delivery.attachments", () => deliveries.attachments());
-
   router.register("delivery.attach", (payload, context) => {
     const target = requireDeliveryTarget(workflows, asRecord(payload));
     deliveries.attach(target, requireString(asRecord(payload), "channelId"));
     publishDeliveryUpdated(bus, "attach", context.correlationId);
     return { ok: true };
   });
-
   router.register("delivery.detach", (payload, context) => {
     const record = asRecord(payload);
     const target = requireDeliveryTarget(workflows, record);
@@ -835,7 +709,6 @@ export function registerCommands(router: CommandRouter, deps: CommandDeps): void
     publishDeliveryUpdated(bus, "detach", context.correlationId);
     return { ok: true };
   });
-
   router.register("delivery.list", (payload) => {
     const record = asRecord(payload);
     return deliveries.deliveries({
@@ -843,7 +716,6 @@ export function registerCommands(router: CommandRouter, deps: CommandDeps): void
       runId: optionalString(record, "runId"),
     });
   });
-
   // Dated events extracted from reports (the rows behind timeline artifacts).
   // With `ids` this fetches exactly the events a timeline artifact references.
   router.register("timeline.event.list", (payload) => {
@@ -858,7 +730,6 @@ export function registerCommands(router: CommandRouter, deps: CommandDeps): void
     if (ids && ids.length === 0) return [];
     return events.list(ids ? { ids } : { limit: 200 });
   });
-
   router.register("artifact.list", (payload) => {
     const record = asRecord(payload);
     return artifacts.list({
@@ -870,21 +741,17 @@ export function registerCommands(router: CommandRouter, deps: CommandDeps): void
       limit: typeof record.limit === "number" ? record.limit : undefined,
     });
   });
-
   router.register("artifact.get", (payload) => {
     return artifacts.get(idOf(payload));
   });
-
   router.register("artifact.search", (payload) => {
     const record = asRecord(payload);
-    const limit = typeof record.limit === "number" ? record.limit : 100;
     return artifacts.search(optionalString(record, "query"), {
       kind: optionalString(record, "kind"),
       contextId: optionalString(record, "contextId"),
-      limit,
+      limit: limitOf(record, 100, 100),
     });
   });
-
   router.register("artifact.content", (payload) => {
     const artifact = artifacts.get(idOf(payload));
     return {
@@ -894,7 +761,6 @@ export function registerCommands(router: CommandRouter, deps: CommandDeps): void
       content: artifact.content ?? null,
     };
   });
-
   router.register("artifact.data", (payload) => {
     const artifact = artifacts.get(idOf(payload), { includeData: true });
     if (!artifact.data) return null;
@@ -906,14 +772,12 @@ export function registerCommands(router: CommandRouter, deps: CommandDeps): void
       dataUrl: `data:${artifact.contentType};base64,${Buffer.from(artifact.data).toString("base64")}`,
     };
   });
-
   router.register("artifact.delete", (payload, context) => {
     const artifact = artifacts.remove(idOf(payload));
     if (artifact.kind === "report") reports.forgetShare(artifact.id);
     publish(bus, "artifact.deleted", { artifactId: artifact.id, kind: artifact.kind }, context);
     return { ok: true, artifactId: artifact.id, kind: artifact.kind };
   });
-
   // Portable snapshot of the hand-configured parts (topics, workflows,
   // delivery channels, schedules, user settings and API keys) for moving an
   // installation.
@@ -927,15 +791,12 @@ export function registerCommands(router: CommandRouter, deps: CommandDeps): void
     bus,
     logger: logger.child("data"),
   });
-
   router.register("data.export", () => dataTransfer.export());
-
   router.register("data.import", (payload) => {
     const summary = dataTransfer.import(asRecord(payload).bundle);
     bus.publish("data.imported", summary, { source: "commands" });
     return summary;
   });
-
   // Backfill for the UI's WebSocket event feed (and any external reader):
   // returns the persisted events after `since`, oldest first.
   router.register("event.pull", (payload) => {
@@ -944,51 +805,15 @@ export function registerCommands(router: CommandRouter, deps: CommandDeps): void
     const limit = clampNumber(record.limit, 200, 1, 1000);
     return bus.replayAfter(since, limit);
   });
-
-  // Read-only message types: no audit events, so polling cannot feed itself
-  // and the persisted event log only contains real activity. Settings edits
-  // are quiet too: their payload carries secrets, so they are audited through
-  // the value-free `settings.updated` event instead.
-  const READ_ONLY_TYPES = [
-    "config.get",
-    "settings.list",
-    "settings.set",
-    "settings.clear",
-    "finance.yahoo.oauth.authorize",
-    "finance.yahoo.oauth.callback",
-    "context.list",
-    "topic.list",
-    "job.list",
-    "workflow.list",
-    "workflow.user.list",
-    "workflow.run.list",
-    "workflow.run.get",
-    "report.list",
-    "report.get",
-    "report.audio",
-    "report.share",
-    "artifact.list",
-    "artifact.get",
-    "artifact.search",
-    "artifact.content",
-    "artifact.data",
-    "data.export",
-    "delivery.channel.list",
-    "delivery.workflows",
-    "delivery.list",
-    "timeline.event.list",
-    "event.pull",
-  ];
-  for (const type of READ_ONLY_TYPES) router.markQuiet(type);
+  // Read-only and secret-carrying commands stay out of the audit log.
+  const QUIET_TYPES = `config.get settings.list settings.set settings.clear
+    finance.yahoo.oauth.authorize finance.yahoo.oauth.callback context.list topic.list
+    job.list workflow.list workflow.user.list workflow.run.list workflow.run.get
+    report.list report.get report.audio report.share artifact.list artifact.get
+    artifact.search artifact.content artifact.data data.export delivery.channel.list
+    delivery.workflows delivery.list timeline.event.list event.pull`;
+  for (const type of QUIET_TYPES.split(/\s+/).filter(Boolean)) router.markQuiet(type);
 }
-
-
-
-
-
-
-
-
 function toUserWorkflowInfo(workflow: UserWorkflow): {
   id: string;
   name: string;
@@ -1002,8 +827,6 @@ function toUserWorkflowInfo(workflow: UserWorkflow): {
     ...(workflow.stopAfter ? { stopAfter: workflow.stopAfter } : {}),
   };
 }
-
-/** Validates a stop-step id against a workflow definition; empty clears it. */
 function validateStopAfter(
   definition: WorkflowDefinition,
   value: unknown,
@@ -1017,7 +840,6 @@ function validateStopAfter(
   }
   return step;
 }
-
 interface ConnectionVerifyOptions<T extends Connection> {
   command: string;
   noun: string;
@@ -1025,7 +847,6 @@ interface ConnectionVerifyOptions<T extends Connection> {
   stored: () => T[];
   build: (connection: T) => object;
 }
-
 function registerConnectionVerify<T extends Connection>(
   router: CommandRouter,
   options: ConnectionVerifyOptions<T>,
@@ -1039,7 +860,6 @@ function registerConnectionVerify<T extends Connection>(
       ? (Array.isArray(connections) ? connections : []).find((entry) => entry.id === id)
       : undefined;
     if (id && !storedConnection) throw new NotFoundError(`${noun} ${id} not found`);
-
     const provider = build(storedConnection ?? adHocConnection<T>(record, presets, noun));
     try {
       return { ok: true, detail: isVerifiable(provider) ? await provider.verify() : "configured" };
@@ -1048,7 +868,6 @@ function registerConnectionVerify<T extends Connection>(
     }
   });
 }
-
 function adHocConnection<T extends Connection>(
   record: Record<string, unknown>,
   presets: ConnectionPresets,
@@ -1067,15 +886,11 @@ function adHocConnection<T extends Connection>(
   }
   return candidate as T;
 }
-
-/** The definition user workflow instances are built from (the briefing pipeline). */
 function userWorkflowTemplate(coreWorkflows: ReadonlyMap<string, Workflow>): WorkflowDefinition {
   const template = coreWorkflows.get("briefing");
   if (!template) throw new NotFoundError("The briefing workflow is not registered");
   return template.definition;
 }
-
-/** Validates a (workflow, step, output) channel-assignment target. */
 function requireDeliveryTarget(
   workflows: WorkflowRegistry,
   record: Record<string, unknown>,
@@ -1091,8 +906,6 @@ function requireDeliveryTarget(
   }
   return { workflow, step, output };
 }
-
-/** Definition of a registered workflow, or undefined when it no longer exists. */
 function definitionOf(
   workflows: WorkflowRegistry,
   id: string | undefined,
@@ -1103,19 +916,4 @@ function definitionOf(
   } catch {
     return undefined;
   }
-}
-
-/** Optional array of channel ids (`report.send`), validated element-wise. */
-function optionalChannelIds(record: Record<string, unknown>): string[] | undefined {
-  const value = record.channels;
-  if (value === undefined || value === null) return undefined;
-  if (!Array.isArray(value)) {
-    throw new ValidationError(`"channels" must be an array of channel ids`);
-  }
-  return value.map((entry, index) => {
-    if (typeof entry !== "string" || !entry.trim()) {
-      throw new ValidationError(`"channels[${index}]" must be a non-empty string`);
-    }
-    return entry.trim();
-  });
 }

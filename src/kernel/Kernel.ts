@@ -11,31 +11,19 @@ import {
   type KernelRuntime,
 } from "./Runtime.ts";
 import { createApiServer, type ApiServer } from "../api/server.ts";
-
 export type { KernelStores, KernelOverrides, KernelRuntime } from "./Runtime.ts";
-
 export interface Kernel extends Omit<KernelRuntime, "stop"> {
-  /** Accounts; each one owns a runtime (and, except for the admin, a database). */
   users: UserStore;
   auth: AuthService;
-  /** Account that owns the main database and the global password login. */
   adminUser: string;
-  /** Runtime of an account; created (and its database opened) on first access. */
   runtimeFor(username: string): KernelRuntime;
   api: ApiServer;
   shutdown(): Promise<void>;
 }
-
-/**
- * Composition root. The control plane owns the main database (accounts plus
- * the admin's data); every other account gets its own database file, which is
- * what keeps each user's data viewable only by that user.
- */
 export async function createKernel(overrides: KernelOverrides = {}): Promise<Kernel> {
   const config = overrides.config ?? loadConfig();
   const env = overrides.env ?? (overrides.config ? {} : Bun.env);
   const logger = overrides.logger ?? createLogger("kernel", { level: config.logLevel });
-
   const overridden = overrides.stores ?? {};
   const needsSqlite =
     !overridden.events ||
@@ -52,22 +40,17 @@ export async function createKernel(overrides: KernelOverrides = {}): Promise<Ker
   const db = needsSqlite ? new SqliteDatabase(config.dbPath) : null;
   // Accounts always need a database, even when every runtime store is swapped.
   const controlDb = db ?? new SqliteDatabase(":memory:");
-
   const users = overrides.users ?? new UserRepository(controlDb);
   const adminUser = config.auth.adminUsername || "admin";
   users.ensure(adminUser, "Admin");
-
   const auth = new AuthService({ config });
-
   const runtimes = new Map<string, KernelRuntime>();
   const runtimeFor = (username: string): KernelRuntime => {
     // Sessions minted before accounts existed carried the "global" subject.
     const requested = username === "global" ? adminUser : username;
     const cached = runtimes.get(requested);
     if (cached) return cached;
-
     users.ensure(requested);
-
     const runtime =
       requested === adminUser
         ? createRuntime({
@@ -93,13 +76,10 @@ export async function createKernel(overrides: KernelOverrides = {}): Promise<Ker
             legacyMigrations: false,
             runStartup: false,
           });
-
     runtimes.set(requested, runtime);
     return runtime;
   };
-
   const adminRuntime = runtimeFor(adminUser);
-
   // Every existing account runs its own scheduler and Matrix listener.
   for (const account of users.list()) {
     if (account.id === adminUser) continue;
@@ -112,7 +92,6 @@ export async function createKernel(overrides: KernelOverrides = {}): Promise<Ker
       });
     }
   }
-
   const api = createApiServer({
     config,
     auth,
@@ -146,7 +125,6 @@ export async function createKernel(overrides: KernelOverrides = {}): Promise<Ker
       return null;
     },
   });
-
   adminRuntime.bus.publish(
     "system.ready",
     {
@@ -156,7 +134,6 @@ export async function createKernel(overrides: KernelOverrides = {}): Promise<Ker
     },
     { source: "kernel" },
   );
-
   let stopped = false;
   const shutdown = async () => {
     if (stopped) return;
@@ -165,29 +142,8 @@ export async function createKernel(overrides: KernelOverrides = {}): Promise<Ker
     for (const runtime of runtimes.values()) runtime.stop();
     controlDb.close();
   };
-
   return {
-    user: adminRuntime.user,
-    config: adminRuntime.config,
-    logger: adminRuntime.logger,
-    db: adminRuntime.db,
-    bus: adminRuntime.bus,
-    store: adminRuntime.store,
-    contexts: adminRuntime.contexts,
-    runs: adminRuntime.runs,
-    artifacts: adminRuntime.artifacts,
-    topics: adminRuntime.topics,
-    reports: adminRuntime.reports,
-    jobs: adminRuntime.jobs,
-    deliveries: adminRuntime.deliveries,
-    userWorkflows: adminRuntime.userWorkflows,
-    events: adminRuntime.events,
-    settings: adminRuntime.settings,
-    workflows: adminRuntime.workflows,
-    runner: adminRuntime.runner,
-    scheduler: adminRuntime.scheduler,
-    commands: adminRuntime.commands,
-    statuses: adminRuntime.statuses,
+    ...adminRuntime,
     get messaging() {
       return adminRuntime.messaging;
     },
@@ -202,8 +158,6 @@ export async function createKernel(overrides: KernelOverrides = {}): Promise<Ker
     shutdown,
   };
 }
-
-/** Each account's data lives in its own SQLite file next to the main one. */
 function userDatabasePath(dbPath: string, user: string): string {
   const dir = dbPath === ":memory:" ? join(process.cwd(), "data") : dirname(dbPath);
   return join(dir, "users", `${user}.db`);

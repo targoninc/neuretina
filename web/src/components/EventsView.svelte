@@ -1,34 +1,27 @@
-<script lang="ts">
-  import { formatRelativeTime, formatTime } from "../lib/format";
+<script lang="ts">  import { formatRelativeTime, formatTime } from "../lib/format";
   import { clock } from "../lib/clock.svelte";
   import { Button, TextFieldOutlined } from "m3-svelte";
   import { eventStream } from "../lib/events.svelte";
   import type { DomainEvent } from "../lib/api";
   import { paths, router } from "../lib/router.svelte";
   import Pane from "./Pane.svelte";
-
   const route = $derived(router.current);
   const selectedId = $derived(route.segments[0] ?? null);
-
   // The topic filter lives in `?topic=`; typing rewrites the current history
   // entry so back/forward are not flooded with filter states.
   let filter = $state(route.query.topic ?? "");
-
   $effect(() => {
     const query = route.query.topic ?? "";
     if (query !== filter) filter = query;
   });
-
   function setFilter(value: string): void {
     filter = value;
     router.navigate(paths.events(selectedId, value.trim() || undefined), { replace: true });
   }
-
   function clear(): void {
     eventStream.clear();
     router.navigate(paths.events(undefined, filter.trim() || undefined), { replace: true });
   }
-
   // Newest first, de-duplicated by seq (the feed is append-only but a batch
   // must never be able to break the keyed list).
   const filtered = $derived.by(() => {
@@ -43,7 +36,6 @@
     }
     return out;
   });
-
   const selected = $derived(
     eventStream.events.find((event) => event.id === selectedId) ?? null,
   );
@@ -113,15 +105,9 @@
 </Pane>
 
 <style>
-  .filter {
-    padding: var(--space-large) var(--space-large) var(--space-small);
-  }
+  .filter { padding: var(--space-large) var(--space-large) var(--space-small); }
 
-  .event-list {
-    display: flex;
-    flex-direction: column;
-    gap: 1px;
-  }
+  .event-list { display: flex; flex-direction: column; gap: 1px; }
 
   .event {
     display: flex;
@@ -139,53 +125,21 @@
     cursor: pointer;
   }
 
-  .event:hover {
-    background-color: var(--m3c-surface-container-high);
-  }
+  .event:hover { background-color: var(--m3c-surface-container-high); }
 
-  .event.selected {
-    background-color: var(--m3c-secondary-container);
-    color: var(--m3c-on-secondary-container);
-  }
+  .event.selected { background-color: var(--m3c-secondary-container); color: var(--m3c-on-secondary-container); }
 
-  .time {
-    color: var(--m3c-on-surface-variant);
-    font-size: var(--font-small);
-    white-space: nowrap;
-  }
+  .time { color: var(--m3c-on-surface-variant); font-size: var(--font-small); white-space: nowrap; }
 
-  .event.selected .time {
-    color: inherit;
-    opacity: 0.8;
-  }
+  .event.selected .time { color: inherit; opacity: 0.8; }
 
-  .topic {
-    font-size: var(--font-medium);
-    font-weight: 600;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
+  .topic { font-size: var(--font-medium); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-  .facts {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-small);
-    max-width: 48rem;
-  }
+  .facts { display: flex; flex-direction: column; gap: var(--space-small); max-width: 48rem; }
 
-  .fact {
-    display: flex;
-    align-items: baseline;
-    gap: var(--space-medium);
-    font-size: var(--font-medium);
-  }
+  .fact { display: flex; align-items: baseline; gap: var(--space-medium); font-size: var(--font-medium); }
 
-  .fact .label {
-    min-width: 6.5rem;
-    color: var(--m3c-on-surface-variant);
-    font-size: var(--font-medium);
-  }
+  .fact .label { min-width: 6.5rem; color: var(--m3c-on-surface-variant); font-size: var(--font-medium); }
 
   pre {
     margin: 0;

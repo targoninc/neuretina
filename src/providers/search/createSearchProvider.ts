@@ -6,13 +6,9 @@ import { filterConnections } from "../../capabilities/connections.ts";
 import type { SearchProvider } from "../../capabilities/search/SearchProvider.ts";
 import { ExaSearchProvider } from "./ExaSearchProvider.ts";
 import { PerplexitySearchProvider } from "./PerplexitySearchProvider.ts";
-
 export interface SearchProviderOptions {
-  /** Results per query when the tool does not ask for a limit. */
   defaultLimit?: number;
 }
-
-/** One provider per configured connection; malformed rows are skipped. */
 export function createSearchProviders(
   connections: SearchConnection[],
   options: SearchProviderOptions = {},
@@ -23,7 +19,6 @@ export function createSearchProviders(
     "provider",
   ).map((connection) => createSearchProvider(connection, options));
 }
-
 export function createSearchProvider(
   connection: SearchConnection,
   options: SearchProviderOptions = {},
@@ -33,7 +28,6 @@ export function createSearchProvider(
     baseUrl: connection.baseUrl,
     defaultLimit: options.defaultLimit,
   };
-
   switch (connection.provider) {
     case "exa":
       return new ExaSearchProvider(common);

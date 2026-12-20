@@ -8,12 +8,6 @@ import {
 } from "./MatrixDeliveryChannel.ts";
 import { DiscordDeliveryChannel } from "./DiscordDeliveryChannel.ts";
 import { EmailDeliveryChannel, emailChannelConfig } from "./EmailDeliveryChannel.ts";
-
-/**
- * Builds the sender for one stored delivery channel. Configuration problems
- * surface here (ConfigurationError) so callers can record a failed delivery
- * without crashing the run.
- */
 export function createDeliverySender(
   type: DeliveryChannelType,
   config: Record<string, unknown>,
@@ -33,5 +27,3 @@ export function createDeliverySender(
       throw new ValidationError(`Unknown delivery channel type: ${String(type)}`);
   }
 }
-
-

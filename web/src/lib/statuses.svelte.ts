@@ -1,35 +1,16 @@
 import { connection, type ConnectionFrame } from "./connection.svelte";
 import type { StatusEntry, StatusState } from "./statusTypes";
-
 export type { StatusEntry, StatusState };
-
 const MAX_ENTRIES = 500;
-
-/**
- * Live status feed over the shared WebSocket: server-push, ephemeral,
- * re-synced via a snapshot on every connect.
- */
 export class StatusFeed {
   entries = $state<StatusEntry[]>([]);
-
-  private running = false;
-  private unsubscribe: (() => void) | null = null;
-
+  private readonly feed = connection.feed((frame) => this.handleFrame(frame));
   start(): void {
-    if (this.running) return;
-    this.running = true;
-    this.unsubscribe = connection.subscribe((frame) => this.handleFrame(frame));
-    connection.start();
+    this.feed.start();
   }
-
   stop(): void {
-    if (!this.running) return;
-    this.running = false;
-    this.unsubscribe?.();
-    this.unsubscribe = null;
-    connection.stop();
+    this.feed.stop();
   }
-
   private handleFrame(frame: ConnectionFrame): void {
     if (frame.type === "snapshot") {
       this.entries = frame.entries.slice(-MAX_ENTRIES);
@@ -37,7 +18,6 @@ export class StatusFeed {
       this.upsert(frame.entry);
     }
   }
-
   private upsert(entry: StatusEntry): void {
     const index = this.entries.findIndex((existing) => existing.id === entry.id);
     if (index === -1) {
@@ -49,5 +29,4 @@ export class StatusFeed {
     this.entries = next;
   }
 }
-
 export const statusFeed = new StatusFeed();

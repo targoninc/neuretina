@@ -10,7 +10,6 @@ import type { Scheduler } from "../core/scheduler/Scheduler.ts";
 import type { WorkflowRegistry } from "../core/workflow/Workflow.ts";
 import type { WorkflowRunner } from "../core/workflow/WorkflowRunner.ts";
 import type { JobStore, ScheduledJob } from "../domain/jobs/JobRepository.ts";
-
 export interface ChatCommandDeps {
   config: AppConfig;
   jobs: JobStore;
@@ -21,14 +20,11 @@ export interface ChatCommandDeps {
   bus: EventBus;
   logger: Logger;
 }
-
 const COMPLETION_TIMEOUT_MS = 60 * 60 * 1000;
-
 export function createChatCommandHandler(
   deps: ChatCommandDeps,
 ): (command: ChatCommand) => Promise<string> {
   const log = deps.logger.child("chat");
-
   return async (command: ChatCommand): Promise<string> => {
     switch (command.command) {
       case "start":
@@ -44,10 +40,8 @@ export function createChatCommandHandler(
         return `Unknown command "/${command.command}".\n\n${helpText()}`;
     }
   };
-
   function startTask(args: string): string {
     if (!args) return `Usage: /start <task id or name>\n\n${listText()}`;
-
     const job = findJob(args);
     if (job) {
       const correlationId = crypto.randomUUID();
@@ -56,7 +50,6 @@ export function createChatCommandHandler(
       void deps.scheduler.runNow(job, correlationId).catch(() => undefined);
       return `Started job "${job.name}" (${job.workflow}) now — I'll post again when it finishes.`;
     }
-
     const workflow = deps.workflows
       .list()
       .find((entry) => entry.id.toLowerCase() === args.toLowerCase());
@@ -76,10 +69,8 @@ export function createChatCommandHandler(
         });
       return `Started workflow "${workflow.id}" now — I'll post again when it finishes.`;
     }
-
     return `Nothing matches "${args}".\n\n${listText()}`;
   }
-
   function findJob(args: string): ScheduledJob | undefined {
     const jobs = deps.jobs.list();
     const needle = args.trim().toLowerCase();
@@ -89,7 +80,6 @@ export function createChatCommandHandler(
       jobs.find((job) => job.name.toLowerCase().includes(needle))
     );
   }
-
   function watchCompletion(
     correlationId: string,
     topics: string[],
@@ -97,7 +87,6 @@ export function createChatCommandHandler(
   ): void {
     let unsubscribe: (() => void) | null = null;
     const timer = setTimeout(() => unsubscribe?.(), COMPLETION_TIMEOUT_MS);
-
     const settle = (message: string) => {
       unsubscribe?.();
       clearTimeout(timer);
@@ -105,10 +94,8 @@ export function createChatCommandHandler(
         .send({ kind: "text", text: message })
         .catch((error) => log.warn("completion message failed", { error: errorMessage(error) }));
     };
-
     unsubscribe = deps.bus.subscribeTopics(topics, (event: DomainEvent) => {
       if (event.correlationId !== correlationId) return;
-
       const payload = event.payload as { durationMs?: number; error?: string };
       switch (event.topic) {
         case "job.finished":
@@ -122,11 +109,9 @@ export function createChatCommandHandler(
       }
     });
   }
-
   function listText(): string {
     const jobs = deps.jobs.list();
     const workflows = deps.workflows.list();
-
     const lines: string[] = ["Scheduled tasks:"];
     if (jobs.length === 0) lines.push("- (none)");
     for (const job of jobs) {
@@ -138,7 +123,6 @@ export function createChatCommandHandler(
     lines.push("", "Use /start <task id or name> to run one now.");
     return lines.join("\n");
   }
-
   function statusText(): string {
     const status = configStatus(deps.config);
     const lines = [
@@ -149,7 +133,6 @@ export function createChatCommandHandler(
     ];
     return `Configuration status:\n${lines.join("\n")}`;
   }
-
   function helpText(): string {
     return [
       "Neuretina commands:",

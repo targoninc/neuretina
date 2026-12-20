@@ -1,44 +1,34 @@
-<script lang="ts">
-  import { Button, Dialog, TextFieldOutlined } from "m3-svelte";
+<script lang="ts">  import { Button, Dialog, TextFieldOutlined } from "m3-svelte";
   import { commands } from "../lib/commands";
-  import { reportError, reportSuccess } from "../lib/feedback";
-
+  import { runAction } from "../lib/feedback";
   interface Props {
     open: boolean;
     onsaved: (id: string) => void;
   }
-
   let { open = $bindable(), onsaved }: Props = $props();
-
   let name = $state("");
   let saving = $state(false);
-
   const canSave = $derived(!saving && name.trim() !== "");
-
   // Topics and other inputs are configured later in the details editor.
   $effect(() => {
     if (!open) return;
     name = "";
   });
-
   async function save(): Promise<void> {
     if (!canSave) return;
-    saving = true;
-    try {
-      const created = await commands.userWorkflows.create({ name: name.trim(), inputs: {} });
-      reportSuccess("Workflow saved");
-      open = false;
-      onsaved(created.id);
-    } catch (error) {
-      reportError(error);
-    } finally {
-      saving = false;
-    }
+    const created = await runAction(
+      (busy) => (saving = busy),
+      () => commands.userWorkflows.create({ name: name.trim(), inputs: {} }),
+      "Workflow saved",
+    );
+    if (!created) return;
+    open = false;
+    onsaved(created.id);
   }
 </script>
 
 <Dialog headline="New workflow" bind:open>
-  <div class="workflow-form">
+  <div class="form-stack">
     <TextFieldOutlined label="Name" bind:value={name} enter={() => void save()} />
   </div>
   {#snippet buttons()}
@@ -47,10 +37,4 @@
   {/snippet}
 </Dialog>
 
-<style>
-  .workflow-form {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-large);
-  }
-</style>
+

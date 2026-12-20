@@ -14,27 +14,21 @@ import type { Workflow, WorkflowRunContext } from "../core/workflow/Workflow.ts"
 import type { ReportStore } from "../domain/reports/ReportRepository.ts";
 import { DEFAULT_CONTEXT_ID } from "../domain/contexts/ContextRepository.ts";
 import { sanitizeNarration, stripMarkdown } from "./BriefingWorkflow.ts";
-
 export interface QuestionChainEntry {
   sender: string;
   body: string;
   fromBot: boolean;
 }
-
 export interface QuestionWorkflowInput {
   question: string;
-  /** Resolved reply chain (oldest first), when the message was a reply. */
   chain?: QuestionChainEntry[];
 }
-
 export interface QuestionWorkflowOutput {
   answer: string;
 }
-
 export interface QuestionWorkflowDeps {
   llm: LlmProvider;
   webSearch: SearchProvider;
-  /** All configured web providers; one search.<name> tool each. */
   searchProviders?: SearchProvider[];
   socialSearch: SearchProvider;
   reports: ReportStore;
@@ -46,7 +40,6 @@ export interface QuestionWorkflowDeps {
     searchDomains: string[];
   };
 }
-
 const ANSWER_SYSTEM_PROMPT = `You answer short follow-up questions about a briefing you wrote earlier.
 
 Rules:
@@ -58,15 +51,8 @@ Rules:
 - Plain text only: no markdown, no lists, no URLs, no citations.
 - Reply in the language of the question.
 - If nothing reliable turns up, say so in one sentence instead of guessing.`;
-
-/**
- * The Matrix follow-up workflow: answers a question asked as a reply to one of
- * the bot's messages. The trigger resolves the whole reply chain and passes it
- * as context, so "what about that?" still has a referent.
- */
 export class QuestionWorkflow implements Workflow<QuestionWorkflowInput, QuestionWorkflowOutput> {
   readonly definition: WorkflowDefinition;
-
   constructor(private readonly deps: QuestionWorkflowDeps) {
     this.definition = {
       id: "qa",
@@ -85,8 +71,7 @@ export class QuestionWorkflow implements Workflow<QuestionWorkflowInput, Questio
           id: "answer",
           type: "answer",
           title: "Answer",
-          description:
-            "Answers the question, consulting the web and earlier reports when needed.",
+          description: "Answers the question, consulting the web and earlier reports when needed.",
           inputs: [{ kind: "question", title: "Question", required: true }],
           outputs: [
             {
@@ -101,14 +86,12 @@ export class QuestionWorkflow implements Workflow<QuestionWorkflowInput, Questio
       ],
     };
   }
-
   async run(
     input: QuestionWorkflowInput,
     context: WorkflowRunContext,
   ): Promise<QuestionWorkflowOutput> {
     const question = input.question.trim();
     if (!question) return { answer: "I couldn't find a good answer for that." };
-
     const pipeline = new StepPipeline(this.definition);
     const outcome = await pipeline.run({
       inputs: { question, chain: input.chain ?? [] },
@@ -116,27 +99,23 @@ export class QuestionWorkflow implements Workflow<QuestionWorkflowInput, Questio
       context,
     });
     if (outcome.halted !== undefined) return outcome.halted as QuestionWorkflowOutput;
-
     const answer = (outcome.outputs.get("answer")?.answer as { text?: string } | undefined)?.text;
     return {
       answer: answer || "I couldn't find a good answer for that.",
     };
   }
-
   private async answerStep(ctx: StepContext): Promise<StepResult> {
     const contextId = ctx.run.contextId ?? DEFAULT_CONTEXT_ID;
     const question = String(ctx.inputs.question ?? "").trim();
     if (!question) {
       return { outputs: { answer: { text: "I couldn't find a good answer for that." } } };
     }
-
     const agent = this.createAgent(contextId);
     const status = ctx.run.statuses?.begin(
       `${ctx.run.correlationId}:qa`,
       "Answering follow-up question",
       { correlationId: ctx.run.correlationId, detail: question.slice(0, 120) },
     );
-
     try {
       const result = await agent.run(
         buildQuestionPrompt({ question, chain: ctx.inputs.chain as QuestionChainEntry[] | undefined }),
@@ -160,7 +139,6 @@ export class QuestionWorkflow implements Workflow<QuestionWorkflowInput, Questio
       throw error;
     }
   }
-
   private createAgent(contextId: string): Agent {
     return new Agent({
       name: "assistant",
@@ -174,15 +152,12 @@ export class QuestionWorkflow implements Workflow<QuestionWorkflowInput, Questio
     });
   }
 }
-
 export function buildQuestionPrompt(input: QuestionWorkflowInput): string {
   const chain = input.chain ?? [];
   if (chain.length === 0) return input.question;
-
   const transcript = chain
     .map((entry) => `${entry.fromBot ? "me" : entry.sender}: ${entry.body}`)
     .join("\n");
-
   return [
     "Conversation context (oldest first):",
     transcript,

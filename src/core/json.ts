@@ -1,4 +1,3 @@
-/** Parses stored JSON, returning `fallback` when the text is missing or invalid. */
 export function parseJsonValue<T>(value: string | null | undefined, fallback: T): T {
   if (value === null || value === undefined || value === "") return fallback;
   try {
@@ -7,11 +6,6 @@ export function parseJsonValue<T>(value: string | null | undefined, fallback: T)
     return fallback;
   }
 }
-
-/**
- * Parses stored JSON that must be a plain object (settings, configs, inputs);
- * arrays, scalars and invalid text fall back to an empty object.
- */
 export function parseJsonObject(
   value: string | null | undefined,
   fallback: Record<string, unknown> = {},
@@ -21,8 +15,6 @@ export function parseJsonObject(
     ? (parsed as Record<string, unknown>)
     : fallback;
 }
-
-/** Extracts the first JSON object from model output (fenced or noisy). */
 export function extractJson<T>(text: string): T | undefined {
   const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
   const candidate = fenced?.[1] ?? text;

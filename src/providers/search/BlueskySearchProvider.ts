@@ -1,5 +1,6 @@
 import { ProviderError } from "../../core/errors.ts";
 import { requestJson } from "../../infra/http/request.ts";
+import { recencySinceIso } from "./searchSupport.ts";
 import type {
   SearchMedia,
   SearchProvider,
@@ -7,14 +8,12 @@ import type {
   SearchResponse,
   SearchResult,
 } from "../../capabilities/search/SearchProvider.ts";
-
 interface CreateSessionResponse {
   accessJwt: string;
   refreshJwt: string;
   handle: string;
   did: string;
 }
-
 interface SearchPostsResponse {
   posts: Array<{
     uri: string;
@@ -29,7 +28,6 @@ interface SearchPostsResponse {
   }>;
   cursor?: string;
 }
-
 export interface BlueskySearchOptions {
   identifier?: string;
   appPassword?: string;
@@ -37,59 +35,45 @@ export interface BlueskySearchOptions {
   publicUrl: string;
   defaultLimit?: number;
 }
-
 interface Session {
   accessJwt: string;
   refreshJwt: string;
   expiresAt: number;
 }
-
 const SESSION_TTL_MS = 90 * 60 * 1000;
-
-/** Transient upstream failures are retried before falling back to the AppView. */
 const SEARCH_RETRY = {
   retries: 2,
   baseDelayMs: 400,
   retryStatuses: [408, 425, 429, 500, 502, 503, 504],
 };
-
 export class BlueskySearchProvider implements SearchProvider {
   readonly name = "bluesky";
   readonly kind = "social" as const;
-
   private session: Session | null = null;
   private resolvedPds: string | null = null;
-
   constructor(private readonly options: BlueskySearchOptions) {}
-
   get authenticated(): boolean {
     return Boolean(this.options.identifier && this.options.appPassword);
   }
-
   async search(query: SearchQuery): Promise<SearchResponse> {
     const params = new URLSearchParams({
       q: query.query,
       limit: String(Math.min(query.limit ?? this.options.defaultLimit ?? 25, 100)),
       sort: query.sort === "relevance" ? "top" : "latest",
     });
-
     if (query.language) params.set("lang", query.language);
-    const since = recencyToSince(query.recency);
+    const since = recencySinceIso(query.recency);
     if (since) params.set("since", since);
-
     const response = await this.callSearchPosts(params);
     const results: SearchResult[] = response.posts
       .filter((post) => post.record.text && post.record.text.trim().length > 0)
       .map((post) => this.toSearchResult(post));
-
     return { query: query.query, provider: this.name, kind: this.kind, results };
   }
-
   private async callSearchPosts(params: URLSearchParams): Promise<SearchPostsResponse> {
     if (!this.authenticated) {
       return this.searchOnHost(this.options.publicUrl, params, false);
     }
-
     const session = await this.ensureSession();
     const pds = await this.resolvePds();
     try {
@@ -115,7 +99,6 @@ export class BlueskySearchProvider implements SearchProvider {
       throw error;
     }
   }
-
   private async searchOnHost(
     host: string,
     params: URLSearchParams,
@@ -125,7 +108,6 @@ export class BlueskySearchProvider implements SearchProvider {
     const url = `${host}/xrpc/app.bsky.feed.searchPosts?${params.toString()}`;
     const headers: Record<string, string> = { Accept: "application/json" };
     if (authenticated && token) headers.Authorization = `Bearer ${token}`;
-
     try {
       return await requestJson<SearchPostsResponse>(this.name, url, { headers }, SEARCH_RETRY);
     } catch (error) {
@@ -140,12 +122,10 @@ export class BlueskySearchProvider implements SearchProvider {
       throw error;
     }
   }
-
   private async ensureSession(): Promise<Session> {
     if (this.session && Date.now() < this.session.expiresAt - 60_000) {
       return this.session;
     }
-
     const base = await this.resolvePds();
     if (this.session?.refreshJwt) {
       try {
@@ -159,7 +139,6 @@ export class BlueskySearchProvider implements SearchProvider {
         this.session = null;
       }
     }
-
     const created = await this.requestSession(`${base}/xrpc/com.atproto.server.createSession`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -171,17 +150,9 @@ export class BlueskySearchProvider implements SearchProvider {
     this.session = toSession(created);
     return this.session;
   }
-
-  /**
-   * Resolves the PDS base URL. An explicit BLUESKY_PDS_URL wins; otherwise the
-   * PDS is discovered from the account's DID document, so the bsky.social
-   * entryway and sharded hosts (*.host.bsky.network) both work with zero
-   * configuration.
-   */
   private async resolvePds(): Promise<string> {
     if (this.options.pdsUrl) return trimTrailingSlash(this.options.pdsUrl);
     if (this.resolvedPds) return this.resolvedPds;
-
     try {
       const identifier = this.options.identifier ?? "";
       const did = identifier.startsWith("did:")
@@ -191,10 +162,8 @@ export class BlueskySearchProvider implements SearchProvider {
     } catch {
       this.resolvedPds = "https://bsky.social";
     }
-
     return this.resolvedPds;
   }
-
   private async resolveHandle(handle: string): Promise<string> {
     const response = await requestJson<{ did?: string }>(
       this.name,
@@ -205,16 +174,13 @@ export class BlueskySearchProvider implements SearchProvider {
     }
     return response.did;
   }
-
   private async fetchPdsEndpoint(did: string): Promise<string> {
     const url = did.startsWith("did:web:")
       ? `https://${did.slice("did:web:".length).replace(/:/g, "/")}/.well-known/did.json`
       : `https://plc.directory/${did}`;
-
     const document = await requestJson<{
       service?: Array<{ id?: string; type?: string; serviceEndpoint?: string }>;
     }>(this.name, url);
-
     const service = (document.service ?? []).find(
       (entry) => entry.type === "AtprotoPersonalDataServer" || entry.id === "#atproto_pds",
     );
@@ -223,11 +189,9 @@ export class BlueskySearchProvider implements SearchProvider {
     }
     return service.serviceEndpoint;
   }
-
   private async requestSession(url: string, init: RequestInit): Promise<CreateSessionResponse> {
     return requestJson<CreateSessionResponse>(this.name, url, { ...init, method: "POST" });
   }
-
   private toSearchResult(post: SearchPostsResponse["posts"][number]): SearchResult {
     const rkey = post.uri.split("/").pop() ?? "";
     const handle = post.author.handle;
@@ -235,9 +199,7 @@ export class BlueskySearchProvider implements SearchProvider {
     if (post.likeCount !== undefined) engagement.likes = post.likeCount;
     if (post.repostCount !== undefined) engagement.reposts = post.repostCount;
     if (post.replyCount !== undefined) engagement.replies = post.replyCount;
-
     const media = extractMedia(post.embed);
-
     return {
       title: `${post.author.displayName ?? `@${handle}`} (@${handle})`,
       url: `https://bsky.app/profile/${handle}/post/${rkey}`,
@@ -249,16 +211,12 @@ export class BlueskySearchProvider implements SearchProvider {
     };
   }
 }
-
-/** Extracts image and video attachments from a post's embed view. */
 function extractMedia(embed: unknown): SearchMedia[] {
   if (!embed || typeof embed !== "object") return [];
   const record = embed as Record<string, unknown>;
-
   if (record.$type === "app.bsky.embed.recordWithMedia#view") {
     return extractMedia(record.media);
   }
-
   if (record.$type === "app.bsky.embed.images#view" && Array.isArray(record.images)) {
     const media: SearchMedia[] = [];
     for (const item of record.images) {
@@ -277,25 +235,20 @@ function extractMedia(embed: unknown): SearchMedia[] {
     }
     return media;
   }
-
   if (record.$type === "app.bsky.embed.video#view") {
     const thumbUrl = stringOrUndefined(record.thumbnail);
     if (!thumbUrl) return [];
     return [{ type: "video", thumbUrl, fullUrl: thumbUrl, ...aspectOf(record.aspectRatio) }];
   }
-
   return [];
 }
-
 function stringOrUndefined(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() ? value : undefined;
 }
-
 function altOf(value: unknown): { alt?: string } {
   const alt = stringOrUndefined(value);
   return alt ? { alt } : {};
 }
-
 function aspectOf(value: unknown): { width?: number; height?: number } {
   if (!value || typeof value !== "object") return {};
   const aspect = value as Record<string, unknown>;
@@ -303,7 +256,6 @@ function aspectOf(value: unknown): { width?: number; height?: number } {
   const height = typeof aspect.height === "number" ? aspect.height : undefined;
   return width && height ? { width, height } : {};
 }
-
 function toSession(response: CreateSessionResponse): Session {
   return {
     accessJwt: response.accessJwt,
@@ -311,24 +263,9 @@ function toSession(response: CreateSessionResponse): Session {
     expiresAt: Date.now() + SESSION_TTL_MS,
   };
 }
-
-function recencyToSince(recency: SearchQuery["recency"]): string | undefined {
-  if (!recency) return undefined;
-  const windows: Record<NonNullable<SearchQuery["recency"]>, number> = {
-    hour: 60 * 60 * 1000,
-    day: 24 * 60 * 60 * 1000,
-    "3days": 3 * 24 * 60 * 60 * 1000,
-    week: 7 * 24 * 60 * 60 * 1000,
-    month: 30 * 24 * 60 * 60 * 1000,
-    year: 365 * 24 * 60 * 60 * 1000,
-  };
-  return new Date(Date.now() - windows[recency]).toISOString();
-}
-
 function trimTrailingSlash(url: string): string {
   return url.endsWith("/") ? url.slice(0, -1) : url;
 }
-
 function isTransient(error: unknown): boolean {
   if (!(error instanceof ProviderError)) return false;
   return error.status === undefined || error.status >= 500;

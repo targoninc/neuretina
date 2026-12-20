@@ -73,12 +73,9 @@ import {
   SEARCH_PROVIDER_PRESETS,
 } from "../capabilities/search/SearchProviders.ts";
 import { DecisionModelRegistry } from "../capabilities/decision/DecisionModel.ts";
-import {
-  DECISION_PROVIDER_PRESETS,
-  decisionModelEndpoint,
-} from "../capabilities/decision/DecisionProviders.ts";
 import { LayaOnnxDecisionModel } from "../providers/decision/LayaOnnxDecisionModel.ts";
-import { SystemOneDecisionModel } from "../providers/decision/SystemOneDecisionModel.ts";
+import { systemOneDecisionModel } from "../providers/decision/SystemOneDecisionModel.ts";
+import { withYahooTokens } from "../providers/finance/YahooOAuth.ts";
 import { PerplexityFinanceProvider } from "../providers/finance/PerplexityFinanceProvider.ts";
 import {
   createFinanceProviders,
@@ -95,8 +92,6 @@ import type { FinanceProvider } from "../capabilities/finance/FinanceProvider.ts
 import type { TextToSpeechProvider } from "../capabilities/tts/TtsProvider.ts";
 import type { MessagingProvider } from "../capabilities/messaging/MessagingProvider.ts";
 import type { UserStore } from "../domain/users/UserRepository.ts";
-
-/** Swap any piece of storage; missing pieces fall back to the SQLite stores. */
 export interface KernelStores {
   events?: EventLog;
   contexts?: ContextStore;
@@ -109,52 +104,33 @@ export interface KernelStores {
   statuses?: StatusStore;
   deliveries?: DeliveryStore;
   userWorkflows?: UserWorkflowStore;
-  /** Dated events extracted from reports (`events` is the event log). */
   timelineEvents?: TimelineEventStore;
 }
-
 export interface KernelOverrides {
   config?: AppConfig;
-  /** Environment used for settings precedence; defaults to Bun.env, or {} with a config override. */
   env?: Env;
   logger?: Logger;
-  /** Account store for the control plane (tests swap it in). */
   users?: UserStore;
-  /** Storage implementation; the composition root is the only place that picks one. */
   stores?: KernelStores;
   llm?: LlmProvider;
-  /** Web-search providers (one tool each); replaces the configured connections. */
   searchProviders?: SearchProvider[];
   socialSearch?: SearchProvider;
-  /** Finance-data providers (one tool each); replaces the configured connections. */
   financeProviders?: FinanceProvider[];
   tts?: TextToSpeechProvider;
   messaging?: MessagingProvider;
   delivery?: DeliveryRouter;
 }
-
 export interface RuntimeOptions {
-  /** Account this runtime belongs to; all of its data lives in `db`. */
   user: string;
   config: AppConfig;
   env: Env;
   logger: Logger;
   db: SqliteDatabase | null;
-  /** Close the database when the runtime stops (each non-admin user owns one). */
   ownsDb: boolean;
   overrides: KernelOverrides;
-  /** Consume legacy deployment configuration (only the admin's database has it). */
   legacyMigrations: boolean;
-  /** Run the boot-time provider validation. */
   runStartup: boolean;
 }
-
-/**
- * Everything one user needs: stores, providers, workflows, scheduler, command
- * router and live feeds. The admin runtime owns the original database; other
- * accounts get a runtime backed by their own database file, which is what
- * keeps every read and write scoped to the logged-in user.
- */
 export interface KernelRuntime {
   user: string;
   config: AppConfig;
@@ -181,7 +157,6 @@ export interface KernelRuntime {
   tts: TextToSpeechProvider;
   stop(): void;
 }
-
 export function createRuntime(options: RuntimeOptions): KernelRuntime {
   const { user, config, env, logger, db, overrides } = options;
   const overridden = overrides.stores ?? {};
@@ -189,10 +164,8 @@ export function createRuntime(options: RuntimeOptions): KernelRuntime {
     if (!db) throw new Error("SQLite storage is not available (all stores were overridden)");
     return db;
   };
-
   const store = overridden.events ?? new EventStore(sqlite());
   const bus = new EventBus(store, logger.child("events"));
-
   const contexts = overridden.contexts ?? new ContextRepository(sqlite());
   contexts.ensure({ id: DEFAULT_CONTEXT_ID, name: DEFAULT_CONTEXT_NAME });
   const runs = overridden.runs ?? new WorkflowRunRepository(sqlite());
@@ -204,18 +177,15 @@ export function createRuntime(options: RuntimeOptions): KernelRuntime {
   const deliveries = overridden.deliveries ?? new DeliveryRepository(sqlite());
   const userWorkflows = overridden.userWorkflows ?? new UserWorkflowRepository(sqlite());
   const timelineEvents = overridden.timelineEvents ?? new EventRepository(sqlite());
-
   // Settings live in this user's database; the boot-time config is the base
   // that overrides are layered onto.
   const settings = new SettingsService({ kv, env, config, bus });
   settings.applyAll();
-
   // One-time migration of the former MATRIX_* configuration into the first
   // delivery channel. Only the admin's database carries that legacy config.
   if (options.legacyMigrations) {
     migrateLegacyMatrixChannel(deliveries, env, kv, logger.child("delivery"));
   }
-
   const delivery =
     overrides.delivery ??
     new DeliveryService({
@@ -223,23 +193,18 @@ export function createRuntime(options: RuntimeOptions): KernelRuntime {
       bus,
       logger: logger.child("delivery"),
     });
-
   const llmSessionId = crypto.randomUUID();
-
   const buildLlm = (): LlmProvider =>
     createLlmProvider(
       activeLlmConnection(config.llmProviders, config.llmProvider) ?? DEFAULT_LLM_CONNECTION,
       llmSessionId,
     );
-
-  /** Every configured web provider; the researcher gets one tool each. */
   const buildSearchProviders = (): SearchProvider[] =>
     overrides.searchProviders ??
     createSearchProviders(config.searchProviders, {
       defaultLimit: config.defaults.searchResultsPerProvider,
     });
   let searchProviders = buildSearchProviders();
-
   // Primary provider for the single-search call sites (the Wikipedia tool,
   // startup checks, source upgrades): the selected connection, else the first.
   // Without any connection it fails on use.
@@ -257,7 +222,6 @@ export function createRuntime(options: RuntimeOptions): KernelRuntime {
       })
     );
   };
-
   const buildSocialSearch = (): SearchProvider =>
     new BlueskySearchProvider({
       identifier: config.bluesky.identifier,
@@ -266,7 +230,6 @@ export function createRuntime(options: RuntimeOptions): KernelRuntime {
       publicUrl: config.bluesky.publicUrl,
       defaultLimit: config.defaults.searchResultsPerProvider,
     });
-
   const financeProviderOptions = (): FinanceProviderFactoryOptions => ({
     yahoo: {
       ...(config.yahoo.clientId ? { clientId: config.yahoo.clientId } : {}),
@@ -274,31 +237,21 @@ export function createRuntime(options: RuntimeOptions): KernelRuntime {
       onTokens: (connectionId, tokens) => {
         const connections = Array.isArray(config.financeProviders) ? config.financeProviders : [];
         const next = connections.map((connection) =>
-          connection.id === connectionId
-            ? {
-                ...connection,
-                accessToken: tokens.accessToken,
-                ...(tokens.refreshToken ? { refreshToken: tokens.refreshToken } : {}),
-                expiresAt: tokens.expiresAt,
-              }
-            : connection,
+          connection.id === connectionId ? withYahooTokens(connection, tokens) : connection,
         );
         settings.set("FINANCE_PROVIDERS", JSON.stringify(next));
       },
     },
   });
-
   const buildFinanceProviders = (): FinanceProvider[] =>
     overrides.financeProviders ??
     createFinanceProviders(config.financeProviders, financeProviderOptions());
   let financeProviders = buildFinanceProviders();
-
   const buildPrimaryFinance = (): FinanceProvider =>
     financeProviders[0] ??
     new PerplexityFinanceProvider({
       baseUrl: FINANCE_PROVIDER_PRESETS.perplexity.defaultBaseUrl,
     });
-
   // Both speech providers implement the same TTS protocol; the user's
   // TTS_PROVIDER setting picks which one runs.
   const buildTts = (): TextToSpeechProvider =>
@@ -323,26 +276,19 @@ export function createRuntime(options: RuntimeOptions): KernelRuntime {
           apiKey: config.qwenTts.apiKey,
           timeoutMs: config.qwenTts.timeoutMs,
         });
-
   // Matrix consumers (delivery senders, startup check, chat listener) are all
   // driven by the first enabled matrix delivery channel now.
   const firstMatrixChannel = (): DeliveryChannel | undefined =>
     deliveries.channels().find((channel) => channel.type === "matrix" && channel.enabled);
-
-  /** Connection fields shared by the Matrix client, messaging and chat listener. */
   const matrixConnection = (): MatrixChannelConfig | undefined =>
     matrixChannelConfig(firstMatrixChannel()?.config);
-
   const buildMatrixClient = (): MatrixClient => new MatrixClient(matrixConnection() ?? {});
-
   let matrixClient = buildMatrixClient();
-
   const buildMessaging = (): MessagingProvider =>
     new MatrixMessagingProvider({
       ...(matrixConnection() ?? {}),
       client: matrixClient,
     });
-
   const bag = {
     llm: overrides.llm ?? buildLlm(),
     webSearch: buildPrimarySearch(),
@@ -351,21 +297,17 @@ export function createRuntime(options: RuntimeOptions): KernelRuntime {
     tts: overrides.tts ?? buildTts(),
     messaging: overrides.messaging ?? buildMessaging(),
   };
-
   const statusRepository = overridden.statuses ?? (db ? new StatusRepository(sqlite()) : undefined);
   const statuses = new StatusHub({
     ...(statusRepository ? { store: statusRepository } : {}),
   });
   new StatusService({ bus, logger: logger.child("status"), hub: statuses });
-
   // Bring back the persisted activity feed (its running entries become
   // interrupted); still-running runs are resumed from their checkpoints once
   // the runner exists.
   // Tool calls are entries too; restore enough history for whole runs.
   if (statusRepository) statuses.restore(statusRepository.load(500));
-
   const workflows = new WorkflowRegistry({ bus, logger: logger.child("workflows"), statuses });
-
   // Read through to the live config so setting changes reach running workflows.
   const researchDefaults = {
     get recency() {
@@ -384,7 +326,6 @@ export function createRuntime(options: RuntimeOptions): KernelRuntime {
       return config.defaults.eventTagModel;
     },
   };
-
   // Decision models for the decision steps (event tagging). The local Laya
   // model and every configured hosted connection are registered; unavailable
   // models fall back to the LLM categorizer, so registering is always safe.
@@ -398,25 +339,14 @@ export function createRuntime(options: RuntimeOptions): KernelRuntime {
     }
     const connections = Array.isArray(config.decisionModels) ? config.decisionModels : [];
     for (const connection of connections) {
-      const endpoint = decisionModelEndpoint(connection);
-      if (!endpoint) continue;
-      decisions.register(
-        new SystemOneDecisionModel({
-          id: connection.id,
-          provider: DECISION_PROVIDER_PRESETS[connection.provider]?.label ?? connection.provider,
-          model: connection.model,
-          endpoint,
-          ...(connection.apiKey ? { apiKey: connection.apiKey } : {}),
-        }),
-      );
+      const model = systemOneDecisionModel(connection);
+      if (model) decisions.register(model);
     }
   };
   buildDecisionModels();
-
   // One registry shared by the runtime (context resolution) and the command
   // layer (settings validation), so both understand the same input kinds.
   const inputKinds = createWorkflowInputs();
-
   const briefing = new BriefingWorkflow({
     topics,
     inputKinds,
@@ -455,7 +385,6 @@ export function createRuntime(options: RuntimeOptions): KernelRuntime {
     },
   });
   workflows.register(briefing);
-
   const question = new QuestionWorkflow({
     reports,
     statuses,
@@ -474,7 +403,6 @@ export function createRuntime(options: RuntimeOptions): KernelRuntime {
     },
   });
   workflows.register(question);
-
   // Core workflows can be customized through a user workflow row under their
   // own id (the sync below replaces the registration); this map restores the
   // built-in implementation when the customization is removed.
@@ -482,7 +410,6 @@ export function createRuntime(options: RuntimeOptions): KernelRuntime {
     [briefing.definition.id, briefing],
     [question.definition.id, question],
   ]);
-
   // User workflow instances are runnable workflows too: register them before
   // the runner exists so boot-time resumeInterrupted can find their runs.
   const syncUserWorkflows = createUserWorkflowSync(workflows, briefing, userWorkflows, coreWorkflows);
@@ -494,11 +421,9 @@ export function createRuntime(options: RuntimeOptions): KernelRuntime {
       logger.error("syncing user workflows failed", { error: errorMessage(error) });
     }
   });
-
   // Delivery moved from whole workflows onto step outputs; expand attachments
   // from before the upgrade onto every deliverable output of their workflow.
   normalizeLegacyAttachments(deliveries, workflows, logger.child("delivery"));
-
   const runner = new WorkflowRunner({
     workflows,
     runs,
@@ -519,7 +444,6 @@ export function createRuntime(options: RuntimeOptions): KernelRuntime {
     runner,
     logger: logger.child("triggers"),
   });
-
   const scheduler = new Scheduler({
     jobs,
     runner,
@@ -527,10 +451,8 @@ export function createRuntime(options: RuntimeOptions): KernelRuntime {
     logger: logger.child("scheduler"),
     defaultTimezone: config.timezone,
   });
-
   seedDefaultJobIfEmpty(jobs, config, logger, workflows.list()[0]);
   scheduler.reload();
-
   const commands = new CommandRouter({ bus, logger: logger.child("commands") });
   registerCommands(commands, {
     config,
@@ -557,8 +479,6 @@ export function createRuntime(options: RuntimeOptions): KernelRuntime {
       return bag.tts;
     },
   });
-
-  /** Every enabled Matrix channel's conversation, watched by one sync loop. */
   const matrixRooms = (): MatrixTriggerRoom[] =>
     deliveries
       .channels()
@@ -572,11 +492,9 @@ export function createRuntime(options: RuntimeOptions): KernelRuntime {
         };
       })
       .filter((room) => room.roomId || room.dmUserId);
-
   const createChatListener = (client: MatrixClient): MatrixCommandListener | null => {
     const rooms = matrixRooms();
     if (rooms.length === 0) return null;
-
     return new MatrixCommandListener({
       client,
       kv,
@@ -606,7 +524,6 @@ export function createRuntime(options: RuntimeOptions): KernelRuntime {
             ...(input.quotedEventId ? { quotedEventId: input.quotedEventId } : {}),
           },
         });
-
         const answered = triggered.find((run) => {
           const output = run.output as { answer?: unknown } | undefined;
           return typeof output?.answer === "string" && output.answer.length > 0;
@@ -614,16 +531,13 @@ export function createRuntime(options: RuntimeOptions): KernelRuntime {
         if (answered) {
           return { answer: (answered.output as { answer: string }).answer };
         }
-
         const failed = triggered.find((run) => run.status === "failed");
         if (failed) throw new Error(failed.error ?? "workflow failed");
         return undefined;
       },
     });
   };
-
   let chatListener = createChatListener(matrixClient);
-
   // A settings change rebuilds the providers; overridden providers stay put
   // (tests and embedders own their instances).
   const refreshProviders = (): void => {
@@ -646,13 +560,11 @@ export function createRuntime(options: RuntimeOptions): KernelRuntime {
     }
   };
   settings.onReload = refreshProviders;
-
   if (chatListener) {
     void chatListener.start().catch((error) => {
       logger.error("command listener failed to start", { error: errorMessage(error) });
     });
   }
-
   if (options.runStartup && config.startup.enabled) {
     const matrix = matrixChannelConfig(firstMatrixChannel()?.config);
     const startup = new StartupService({
@@ -668,12 +580,10 @@ export function createRuntime(options: RuntimeOptions): KernelRuntime {
       jobs: scheduler.registeredCount,
       workflows: workflows.list().map((workflow) => workflow.id),
     });
-
     void startup.run().catch((error) => {
       logger.error("startup validation crashed", { error: errorMessage(error) });
     });
   }
-
   let stopped = false;
   const stop = (): void => {
     if (stopped) return;
@@ -683,7 +593,6 @@ export function createRuntime(options: RuntimeOptions): KernelRuntime {
     scheduler.stop();
     if (options.ownsDb) db?.close();
   };
-
   return {
     user,
     config,
@@ -715,7 +624,6 @@ export function createRuntime(options: RuntimeOptions): KernelRuntime {
     stop,
   };
 }
-
 function seedDefaultJobIfEmpty(
   jobs: JobStore,
   config: AppConfig,
@@ -723,7 +631,6 @@ function seedDefaultJobIfEmpty(
   workflow: WorkflowInfo | undefined,
 ): void {
   if (!workflow || jobs.count() > 0) return;
-
   const job = jobs.create({
     name: workflow.title,
     cron: config.defaults.briefCron,
@@ -733,16 +640,8 @@ function seedDefaultJobIfEmpty(
     input: {},
     enabled: true,
   });
-
   logger.info("seeded default scheduled job", { id: job.id, cron: job.cron });
 }
-
-/**
- * Boot migration helper for the workflow-level → step-output delivery move:
- * attachments with an empty step/output apply to every deliverable output of
- * the workflow's definition. Rows of workflows that no longer exist (or have
- * no deliverable outputs) are dropped.
- */
 function normalizeLegacyAttachments(
   deliveries: DeliveryStore,
   workflows: WorkflowRegistry,
@@ -754,7 +653,6 @@ function normalizeLegacyAttachments(
     .filter((attachment) => attachment.step === "" && attachment.output === "");
   for (const row of legacy) {
     deliveries.detach({ workflow: row.workflow, step: "", output: "" }, row.channelId);
-
     let targets: ReturnType<typeof deliveryTargets> = [];
     try {
       targets = deliveryTargets(workflows.get(row.workflow).definition);
@@ -773,7 +671,6 @@ function normalizeLegacyAttachments(
       attachments: legacy.length,
     });
   }
-
   // Targets that no longer exist (e.g. a renamed output type) move to the
   // step's deliverable output when that is unambiguous.
   const stale = deliveries
@@ -787,7 +684,6 @@ function normalizeLegacyAttachments(
       step = undefined;
     }
     if (step?.outputs.some((output) => output.kind === row.output && output.deliver)) continue;
-
     deliveries.detach({ workflow: row.workflow, step: row.step, output: row.output }, row.channelId);
     const deliverable = step?.outputs.filter((output) => output.deliver) ?? [];
     if (deliverable.length === 1) {
@@ -810,13 +706,6 @@ function normalizeLegacyAttachments(
     }
   }
 }
-
-/**
- * Boot migration: moves the removed MATRIX_* configuration (environment
- * values win over stored setting overrides, as before) into the first
- * matrix delivery channel. Runs only while no delivery channel exists; the
- * legacy setting overrides are consumed (deleted) either way.
- */
 function migrateLegacyMatrixChannel(
   deliveries: DeliveryStore,
   env: Env,
@@ -828,7 +717,6 @@ function migrateLegacyMatrixChannel(
     if (fromEnv !== undefined && fromEnv !== "") return fromEnv;
     return kv.get(`setting:${key}`) ?? undefined;
   };
-
   const homeserverUrl = read("MATRIX_HOMESERVER_URL");
   const roomId = read("MATRIX_ROOM_ID");
   const accessToken = read("MATRIX_ACCESS_TOKEN");
@@ -840,16 +728,13 @@ function migrateLegacyMatrixChannel(
     .map((entry) => entry.trim())
     .filter(Boolean)
     .join(", ");
-
   // The Matrix settings no longer exist; remove stale database overrides.
   for (const key of LEGACY_MATRIX_KEYS) kv.delete(`setting:${key}`);
-
   if (deliveries.countChannels() > 0) return;
   if (!homeserverUrl || !roomId || !(accessToken || (username && password))) {
     logger.info("no legacy Matrix configuration found; nothing was migrated");
     return;
   }
-
   const channel = deliveries.createChannel({
     type: "matrix",
     name: "Matrix",

@@ -1,5 +1,4 @@
-<script lang="ts">
-  import { Button, Icon } from "m3-svelte";
+<script lang="ts">  import { Button, Icon } from "m3-svelte";
   import iconDownload from "@ktibow/iconset-material-symbols/download";
   import iconUpload from "@ktibow/iconset-material-symbols/upload";
   import type { DataBundle, DataImportSummary } from "../lib/api";
@@ -8,21 +7,16 @@
   import { reportError, reportSuccess } from "../lib/feedback";
   import SettingRow from "./SettingRow.svelte";
   import SettingsSection from "./SettingsSection.svelte";
-
   interface Props {
     group: string;
     id: string;
-    /** Re-reads the settings after an import overwrote local overrides. */
     onimported: () => Promise<void>;
   }
-
   let { group, id, onimported }: Props = $props();
-
   let exporting = $state(false);
   let importing = $state(false);
   let summary = $state<DataImportSummary | null>(null);
   let fileInput = $state<HTMLInputElement | null>(null);
-
   async function exportData(): Promise<void> {
     exporting = true;
     try {
@@ -41,13 +35,11 @@
       exporting = false;
     }
   }
-
   async function importData(event: Event): Promise<void> {
     const input = event.currentTarget as HTMLInputElement;
     const file = input.files?.[0];
     input.value = "";
     if (!file) return;
-
     importing = true;
     summary = null;
     try {
@@ -112,13 +104,5 @@
 </SettingsSection>
 
 <style>
-  .buttons {
-    display: flex;
-    align-items: center;
-    gap: var(--space-small);
-  }
-
-  .file {
-    display: none;
-  }
+  .file { display: none; }
 </style>

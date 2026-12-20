@@ -1,5 +1,4 @@
-<script lang="ts">
-  import { Icon, TextFieldOutlined } from "m3-svelte";
+<script lang="ts">  import { Icon, TextFieldOutlined } from "m3-svelte";
   import iconClose from "@ktibow/iconset-material-symbols/close";
   import iconExpandMore from "@ktibow/iconset-material-symbols/expand-more";
   import iconOpenInNew from "@ktibow/iconset-material-symbols/open-in-new";
@@ -12,15 +11,12 @@
     groupSourcesByDomain,
     providerLabel,
   } from "../lib/sources";
-
   interface Props {
     sources: ReportSource[];
     filter?: string;
     onfilter?: (value: string) => void;
   }
-
   let { sources, filter, onfilter }: Props = $props();
-
   let internalFilter = $state("");
   let open = $state(false);
   const value = $derived(filter ?? internalFilter);
@@ -28,17 +24,14 @@
   const groups = $derived(groupSourcesByDomain(filtered));
   const filtering = $derived(value.trim().length > 0);
   const numbers = $derived(new Map(sources.map((source, index) => [source, index + 1])));
-
   $effect(() => {
     void sources;
     internalFilter = "";
   });
-
   // A filter (e.g. from the URL) only makes sense with the panel open.
   $effect(() => {
     if (filtering) open = true;
   });
-
   function setFilter(next: string): void {
     if (onfilter) onfilter(next);
     else internalFilter = next;
@@ -49,7 +42,7 @@
   <details class="source-section" bind:open>
     <summary class="source-section-head">
       <h3>Sources</h3>
-      <span class="total">{sources.length}</span>
+      <span class="count-badge">{sources.length}</span>
       <span class="chevron"><Icon icon={iconExpandMore} size={18} /></span>
     </summary>
 
@@ -92,7 +85,7 @@
                 {#each group.sources as source (numbers.get(source))}
                   <li class="source">
                     <a class="source-head" href={source.url} target="_blank" rel="noreferrer">
-                      <span class="ref">{numbers.get(source)}</span>
+                      <span class="cite-ref">{numbers.get(source)}</span>
                       <span class="title">{source.title}</span>
                       <span class="open" aria-hidden="true">
                         <Icon icon={iconOpenInNew} size={15} />
@@ -142,246 +135,64 @@
 {/if}
 
 <style>
-  .source-section {
-    margin-top: var(--space-large);
-    border: 1px solid var(--m3c-outline-variant);
-    border-radius: var(--m3-shape-medium);
-    background-color: var(--m3c-surface-container-low);
-    overflow: hidden;
-  }
+  .source-section { margin-top: var(--space-large); border: 1px solid var(--m3c-outline-variant); border-radius: var(--m3-shape-medium); background-color: var(--m3c-surface-container-low); overflow: hidden; }
 
-  .source-section-head {
-    display: flex;
-    align-items: center;
-    gap: var(--space-small);
-    padding: var(--space-small) var(--space-medium);
-    cursor: pointer;
-    list-style: none;
-    user-select: none;
-  }
+  .source-section-head, .source-group summary { display: flex; align-items: center; gap: var(--space-small); padding: var(--space-small) var(--space-medium); cursor: pointer; list-style: none; user-select: none; }
 
-  .source-section-head::-webkit-details-marker {
-    display: none;
-  }
+  .source-section-head::-webkit-details-marker,
+  .source-group summary::-webkit-details-marker { display: none; }
 
-  .source-section-head:hover {
-    background-color: var(--m3c-surface-container-high);
-  }
+  .source-section-head:hover,
+  .source-group summary:hover { background-color: var(--m3c-surface-container-high); }
 
-  .source-section-head h3 {
-    margin: 0;
-    font-size: var(--font-medium);
-    font-weight: 600;
-  }
+  .source-section-head h3 { margin: 0; font-size: var(--font-medium); font-weight: 600; }
 
-  .source-section-head .chevron {
-    margin-left: auto;
-  }
+  .source-section-head .chevron { margin-left: auto; }
 
-  .source-section[open] > .source-section-head .chevron {
-    transform: rotate(180deg);
-  }
+  .source-section[open] > .source-section-head .chevron, .source-group[open] .chevron { transform: rotate(180deg); }
 
-  .source-section-body {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-small);
-    padding: 0 var(--space-medium) var(--space-medium);
-  }
+  .source-section-body { display: flex; flex-direction: column; gap: var(--space-small); padding: 0 var(--space-medium) var(--space-medium); }
 
-  .total {
-    padding: 0 var(--space-small);
-    border-radius: var(--m3-shape-full);
-    background-color: var(--m3c-surface-container-highest);
-    color: var(--m3c-on-surface-variant);
-    font-size: var(--font-small);
-    line-height: 1.5;
-  }
+  .source-groups { display: flex; flex-direction: column; gap: var(--space-small); }
 
-  .source-groups {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-small);
-  }
+  .source-group { border: 1px solid var(--m3c-outline-variant); border-radius: var(--m3-shape-medium); background-color: var(--m3c-surface-container-low); overflow: hidden; }
 
-  .source-group {
-    border: 1px solid var(--m3c-outline-variant);
-    border-radius: var(--m3-shape-medium);
-    background-color: var(--m3c-surface-container-low);
-    overflow: hidden;
-  }
+  .monogram { position: relative; flex: none; width: 1.6rem; height: 1.6rem; border-radius: var(--m3-shape-full); background-color: var(--m3c-secondary-container); overflow: hidden; }
 
-  .source-group summary {
-    display: flex;
-    align-items: center;
-    gap: var(--space-small);
-    padding: var(--space-small) var(--space-medium);
-    cursor: pointer;
-    list-style: none;
-    user-select: none;
-  }
+  .favicon { position: absolute; inset: 0; width: 100%; height: 100%; padding: var(--space-small); box-sizing: border-box; border-radius: inherit; object-fit: contain; }
 
-  .source-group summary::-webkit-details-marker {
-    display: none;
-  }
+  .domain { font-weight: 600; font-size: var(--font-medium); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-  .source-group summary:hover {
-    background-color: var(--m3c-surface-container-high);
-  }
+  .count { color: var(--m3c-on-surface-variant); font-size: var(--font-small); }
 
-  .monogram {
-    position: relative;
-    flex: none;
-    width: 1.6rem;
-    height: 1.6rem;
-    border-radius: var(--m3-shape-full);
-    background-color: var(--m3c-secondary-container);
-    overflow: hidden;
-  }
+  .provider-tags { display: inline-flex; gap: var(--space-large); margin-left: auto; }
 
-  .favicon {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    padding: var(--space-small);
-    box-sizing: border-box;
-    border-radius: inherit;
-    object-fit: contain;
-  }
+  .chevron { display: inline-flex; color: var(--m3c-on-surface-variant); transition: transform 150ms; }
 
-  .domain {
-    font-weight: 600;
-    font-size: var(--font-medium);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
+  .source-group ul { display: flex; flex-direction: column; gap: var(--space-small); margin: 0; padding: 0 var(--space-small) var(--space-small); list-style: none; }
 
-  .count {
-    color: var(--m3c-on-surface-variant);
-    font-size: var(--font-small);
-  }
+  .source { padding: var(--space-small) var(--space-small); border-radius: var(--m3-shape-small); background-color: var(--m3c-surface-container-highest); }
 
-  .provider-tags {
-    display: inline-flex;
-    gap: var(--space-large);
-    margin-left: auto;
-  }
+  .source:hover { background-color: var(--m3c-surface-container-high); }
 
-  .chevron {
-    display: inline-flex;
-    color: var(--m3c-on-surface-variant);
-    transition: transform 150ms;
-  }
+  .source-head { display: flex; align-items: baseline; gap: var(--space-small); color: var(--m3c-on-surface); text-decoration: none; }
 
-  .source-group[open] .chevron {
-    transform: rotate(180deg);
-  }
+  .title { flex: 1; min-width: 0; font-size: var(--font-medium); line-height: 1.35; }
 
-  .source-group ul {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-small);
-    margin: 0;
-    padding: 0 var(--space-small) var(--space-small);
-    list-style: none;
-  }
-
-  .source {
-    padding: var(--space-small) var(--space-small);
-    border-radius: var(--m3-shape-small);
-    background-color: var(--m3c-surface-container-highest);
-  }
-
-  .source:hover {
-    background-color: var(--m3c-surface-container-high);
-  }
-
-  .source-head {
-    display: flex;
-    align-items: baseline;
-    gap: var(--space-small);
-    color: var(--m3c-on-surface);
-    text-decoration: none;
-  }
-
-  .ref {
-    display: inline-grid;
-    place-items: center;
-    flex: none;
-    min-width: 1.35em;
-    height: 1.35em;
-    padding: 0 0.25em;
-    border-radius: var(--m3-shape-full);
-    background-color: var(--m3c-tertiary-container);
-    color: var(--m3c-on-tertiary-container);
-    font-size: var(--font-small);
-    font-weight: 600;
-    line-height: 1;
-  }
-
-  .title {
-    flex: 1;
-    min-width: 0;
-    font-size: var(--font-medium);
-    line-height: 1.35;
-  }
-
-  .open {
-    display: inline-flex;
-    color: var(--m3c-on-surface-variant);
-    opacity: 0;
-    transition: opacity 120ms;
-  }
+  .open { display: inline-flex; color: var(--m3c-on-surface-variant); opacity: 0; transition: opacity 120ms; }
 
   .source-head:hover .open,
-  .source-head:focus-visible .open {
-    opacity: 1;
-  }
+  .source-head:focus-visible .open { opacity: 1; }
 
-  .snippet {
-    margin: 0 0 0;
-    font-size: var(--font-medium);
-    line-height: 1.45;
-    color: var(--m3c-on-surface-variant);
-    white-space: pre-wrap;
-  }
+  .snippet { margin: 0 0 0; font-size: var(--font-medium); line-height: 1.45; color: var(--m3c-on-surface-variant); white-space: pre-wrap; }
 
-  .media {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-large);
-    margin-top: var(--space-small);
-  }
+  .media { display: flex; flex-wrap: wrap; gap: var(--space-large); margin-top: var(--space-small); }
 
-  .media-item {
-    position: relative;
-    display: inline-flex;
-    border-radius: var(--m3-shape-small);
-    overflow: hidden;
-  }
+  .media-item { position: relative; display: inline-flex; border-radius: var(--m3-shape-small); overflow: hidden; }
 
-  .media img {
-    display: block;
-    height: 7rem;
-    width: auto;
-    max-width: 100%;
-    object-fit: cover;
-    background-color: var(--m3c-surface-container-highest);
-  }
+  .media img { display: block; height: 7rem; width: auto; max-width: 100%; object-fit: cover; background-color: var(--m3c-surface-container-highest); }
 
-  .media-item:hover img {
-    opacity: 0.9;
-  }
+  .media-item:hover img { opacity: 0.9; }
 
-  .play {
-    position: absolute;
-    inset: 0;
-    display: grid;
-    place-items: center;
-    color: #fff;
-    background-color: rgba(0, 0, 0, 0.25);
-    pointer-events: none;
-  }
+  .play { position: absolute; inset: 0; display: grid; place-items: center; color: #fff; background-color: rgba(0, 0, 0, 0.25); pointer-events: none; }
 </style>

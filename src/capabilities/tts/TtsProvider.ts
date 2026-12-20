@@ -4,14 +4,12 @@ export interface SpeechRequest {
   modelId?: string;
   outputFormat?: string;
 }
-
 export interface SpeechAudio {
   data: Uint8Array;
   mimeType: string;
   extension: string;
   durationMs?: number;
 }
-
 export interface TextToSpeechProvider {
   readonly name: string;
   readonly defaultVoiceId: string;

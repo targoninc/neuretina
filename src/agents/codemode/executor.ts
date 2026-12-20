@@ -6,22 +6,12 @@ import type {
   CodeModeOutcome,
   CodeModeToolCall,
 } from "./types.ts";
-
 export interface SubprocessExecutorOptions {
-  /** Killed when the program produces no activity for this long (runaway loops). */
   idleTimeoutMs?: number;
-  /** Absolute wall-clock limit for one program, tool calls included. */
   timeoutMs?: number;
-  /** Total sandbox stdout (including tool results) accepted before killing it. */
   maxOutputChars?: number;
 }
-
 const WORKER_PATH = fileURLToPath(new URL("./worker.ts", import.meta.url));
-
-/**
- * Runs model-written code in a separate Bun process. Tool calls cross back
- * over stdio and are executed by the host with the real providers.
- */
 export function createSubprocessExecutor(
   options: SubprocessExecutorOptions = {},
 ): CodeModeExecutor {
@@ -30,7 +20,6 @@ export function createSubprocessExecutor(
   const maxOutputChars = options.maxOutputChars ?? 512_000;
   return { run: (job) => runInSubprocess(job, timeoutMs, idleTimeoutMs, maxOutputChars) };
 }
-
 async function runInSubprocess(
   job: CodeModeJob,
   timeoutMs: number,
@@ -44,7 +33,6 @@ async function runInSubprocess(
     stderr: "pipe",
     env: sandboxEnv(),
   });
-
   const calls: CodeModeToolCall[] = [];
   let startedCalls = 0;
   let stderrText = "";
@@ -52,7 +40,6 @@ async function runInSubprocess(
   let outputChars = 0;
   let idleTimer: ReturnType<typeof setTimeout> | undefined;
   let activeCalls = 0;
-
   return await new Promise<CodeModeOutcome>((resolve, reject) => {
     const finish = (action: () => void) => {
       if (settled) return;
@@ -62,11 +49,9 @@ async function runInSubprocess(
       child.kill();
       action();
     };
-
     const timer = setTimeout(() => {
       finish(() => reject(new Error(`Code execution timed out after ${timeoutMs}ms`)));
     }, timeoutMs);
-
     // Tool execution is host work, not sandbox work: while a call is in flight
     // the idle timer stays off, so slow searches/finance lookups never count
     // as a stall. It only fires when the program itself stops progressing.
@@ -77,7 +62,6 @@ async function runInSubprocess(
         finish(() => reject(new Error(`Code execution stalled (no activity for ${idleTimeoutMs}ms)`)));
       }, idleTimeoutMs);
     };
-
     const send = (message: unknown) => {
       if (settled) return;
       try {
@@ -87,7 +71,6 @@ async function runInSubprocess(
         // The child is gone; exit handling reports it.
       }
     };
-
     const invocation = {
       agent: job.context.agent ?? "codemode",
       source: job.context.agent ? `agent:${job.context.agent}` : "codemode",
@@ -97,7 +80,6 @@ async function runInSubprocess(
       ...(job.context.statuses ? { statuses: job.context.statuses } : {}),
       ...(job.context.statusId ? { statusId: job.context.statusId } : {}),
     };
-
     const handleCall = async (message: {
       id: number;
       name: string;
@@ -122,7 +104,6 @@ async function runInSubprocess(
       startedCalls += 1;
       activeCalls += 1;
       clearTimeout(idleTimer);
-
       try {
         const outcome = await invokeTool(tool, message.name, message.args, invocation);
         if (settled) return;
@@ -152,36 +133,30 @@ async function runInSubprocess(
         resetIdle();
       }
     };
-
     void (async () => {
       const reader = child.stdout.getReader();
       const decoder = new TextDecoder();
       let buffer = "";
-
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
-
         outputChars += value.byteLength;
         if (outputChars > maxOutputChars) {
           finish(() => reject(new Error("Code execution produced too much output")));
           return;
         }
-
         buffer += decoder.decode(value, { stream: true });
         let index: number;
         while ((index = buffer.indexOf("\n")) >= 0) {
           const line = buffer.slice(0, index);
           buffer = buffer.slice(index + 1);
           if (!line.trim()) continue;
-
           let message: Record<string, unknown>;
           try {
             message = JSON.parse(line) as Record<string, unknown>;
           } catch {
             continue;
           }
-
           if (message.type === "call") {
             void handleCall(
               message as unknown as { id: number; name: string; args: Record<string, unknown> },
@@ -202,7 +177,6 @@ async function runInSubprocess(
         }
       }
     })();
-
     void (async () => {
       const reader = child.stderr.getReader();
       const decoder = new TextDecoder();
@@ -212,7 +186,6 @@ async function runInSubprocess(
         if (stderrText.length < 2000) stderrText += decoder.decode(value, { stream: true });
       }
     })();
-
     void child.exited.then((code) => {
       finish(() =>
         reject(
@@ -222,13 +195,10 @@ async function runInSubprocess(
         ),
       );
     });
-
     send({ type: "job", code: job.code, tools: [...job.tools.keys()] });
     resetIdle();
   });
 }
-
-/** Only the essentials: the sandbox must never see engine credentials. */
 function sandboxEnv(): Record<string, string> {
   const env: Record<string, string> = {};
   for (const key of ["PATH", "SystemRoot", "TEMP", "TMP", "HOME"]) {

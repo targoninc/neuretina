@@ -10,10 +10,8 @@ import {
 import type { JobStore } from "../domain/jobs/JobRepository.ts";
 import type { TopicStore } from "../domain/topics/TopicRepository.ts";
 import type { UserWorkflowStore } from "../domain/workflows/UserWorkflowRepository.ts";
-
 const BUNDLE_VERSION = 1;
 const SOURCE = "data-import";
-
 export interface DataBundle {
   version: number;
   exportedAt: number;
@@ -52,10 +50,8 @@ export interface DataBundle {
     input: Record<string, unknown>;
     enabled: boolean;
   }>;
-  /** User-specific settings and API keys stored in the database. */
   settings: StoredSetting[];
 }
-
 export interface ImportSummary {
   topics: number;
   deliveryChannels: number;
@@ -64,7 +60,6 @@ export interface ImportSummary {
   jobs: number;
   settings: number;
 }
-
 export interface DataTransferDeps {
   topics: TopicStore;
   userWorkflows: UserWorkflowStore;
@@ -75,21 +70,8 @@ export interface DataTransferDeps {
   bus: EventBus;
   logger: Logger;
 }
-
-/**
- * Portable snapshot of everything that is configured by hand (topics,
- * workflows, delivery channels + assignments, schedules, user-specific
- * settings and API keys). Import merges into the current account: records are
- * matched by name (channels by type + name), a matched channel adopts the
- * bundle's config and state so exported credentials actually move
- * installations, stored settings overwrite the local overrides, topic
- * references inside workflows and jobs are remapped to the local ids, and
- * every imported record publishes the event the UI and the workflow registry
- * already listen to — so nothing needs a restart.
- */
 export class DataTransfer {
   constructor(private readonly deps: DataTransferDeps) {}
-
   export(): DataBundle {
     return {
       version: BUNDLE_VERSION,
@@ -132,7 +114,6 @@ export class DataTransfer {
       settings: this.deps.settings.exportStored(),
     };
   }
-
   import(raw: unknown): ImportSummary {
     const bundle = this.parse(raw);
     const summary: ImportSummary = {
@@ -143,7 +124,6 @@ export class DataTransfer {
       jobs: 0,
       settings: 0,
     };
-
     // Settings first: the provider reload they trigger is done before the
     // rest of the bundle lands.
     summary.settings = this.deps.settings.importStored(bundle.settings);
@@ -152,12 +132,10 @@ export class DataTransfer {
     this.importAttachments(bundle, channelIds, summary);
     this.importWorkflows(bundle, topicIds, summary);
     this.importJobs(bundle, topicIds, summary);
-
     this.deps.scheduler.reload();
     this.deps.logger.info("data bundle imported", { ...summary });
     return summary;
   }
-
   private importTopics(bundle: DataBundle, summary: ImportSummary): Map<string, string> {
     const ids = new Map<string, string>();
     const existing = new Map(
@@ -191,7 +169,6 @@ export class DataTransfer {
     }
     return ids;
   }
-
   private importChannels(bundle: DataBundle, summary: ImportSummary): Map<string, string> {
     const ids = new Map<string, string>();
     const existing = new Map(
@@ -229,7 +206,6 @@ export class DataTransfer {
     }
     return ids;
   }
-
   private importAttachments(
     bundle: DataBundle,
     channelIds: Map<string, string>,
@@ -246,7 +222,6 @@ export class DataTransfer {
       summary.deliveryAttachments += 1;
     }
   }
-
   private importWorkflows(
     bundle: DataBundle,
     topicIds: Map<string, string>,
@@ -269,7 +244,6 @@ export class DataTransfer {
       summary.userWorkflows += 1;
     }
   }
-
   private importJobs(
     bundle: DataBundle,
     topicIds: Map<string, string>,
@@ -313,7 +287,6 @@ export class DataTransfer {
       summary.jobs += 1;
     }
   }
-
   private parse(raw: unknown): DataBundle {
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
       throw new ValidationError("Import expects an exported bundle object");
@@ -337,8 +310,6 @@ export class DataTransfer {
     };
   }
 }
-
-/** Rewrites `inputs.topics` (a list of topic ids) through the import mapping. */
 function remapTopicIds(
   input: Record<string, unknown>,
   ids: Map<string, string>,

@@ -1,5 +1,4 @@
-<script lang="ts">
-  import { Button, Icon, ListItem, Switch, TextFieldOutlined } from "m3-svelte";
+<script lang="ts">  import { Button, Icon, ListItem, Switch, TextFieldOutlined } from "m3-svelte";
   import iconAdd from "@ktibow/iconset-material-symbols/add";
   import iconMic from "@ktibow/iconset-material-symbols/mic";
   import iconMicOff from "@ktibow/iconset-material-symbols/mic-off";
@@ -7,7 +6,7 @@
   import iconSchedule from "@ktibow/iconset-material-symbols/schedule";
   import { commands } from "../lib/commands";
   import type { ScheduledJob, WorkflowInfo } from "../lib/api";
-  import { reportError } from "../lib/feedback";
+  import { reportError, runAction, runSafe } from "../lib/feedback";
   import { formatDateTime } from "../lib/format";
   import { useRefresh } from "../lib/refresh.svelte";
   import { paths, router } from "../lib/router.svelte";
@@ -16,13 +15,10 @@
   import DeleteIconButton from "./DeleteIconButton.svelte";
   import Pane from "./Pane.svelte";
   import ScheduledTaskDialog from "./ScheduledTaskDialog.svelte";
-
   interface Props {
     defaultCron?: string;
   }
-
   let { defaultCron = "0 7 * * *" }: Props = $props();
-
   let jobs = $state<ScheduledJob[]>([]);
   let workflows = $state<WorkflowInfo[]>([]);
   let saving = $state(false);
@@ -30,10 +26,8 @@
   let confirmingDelete = $state(false);
   let deleting = $state(false);
   let dialogOpen = $state(false);
-
   let editName = $state("");
   let editCron = $state("");
-
   const route = $derived(router.current);
   const jobId = $derived(route.segments[0] ?? null);
   const selected = $derived(jobs.find((job) => job.id === jobId) ?? null);
@@ -41,7 +35,6 @@
     selected !== null &&
       (editName.trim() !== selected.name || editCron.trim() !== selected.cron),
   );
-
   // Seed the edit fields when a different job is opened; a background refresh
   // of the list must not clobber unsaved edits.
   let editedJobId: string | null = null;
@@ -55,7 +48,6 @@
     editName = selected.name;
     editCron = selected.cron;
   });
-
   async function refresh(): Promise<void> {
     try {
       [jobs, workflows] = await Promise.all([commands.jobs.list(), commands.workflows.list()]);
@@ -66,77 +58,55 @@
       reportError(error);
     }
   }
-
   useRefresh(["job."], refresh);
-
   function onSaved(job: ScheduledJob): void {
     jobs = [...jobs.filter((entry) => entry.id !== job.id), job];
   }
-
   function select(job: ScheduledJob): void {
     router.navigate(paths.jobs(job.id));
   }
-
+  async function updateSelected(patch: Parameters<typeof commands.jobs.update>[1]): Promise<void> {
+    if (!selected) return;
+    await runSafe(() => commands.jobs.update(selected.id, patch));
+  }
   async function save(): Promise<void> {
     if (!selected || saving) return;
-    saving = true;
-    try {
-      await commands.jobs.update(selected.id, { name: editName.trim(), cron: editCron.trim() });
-    } catch (error) {
-      reportError(error);
-    } finally {
-      saving = false;
-    }
+    await runAction(
+      (value) => (saving = value),
+      () => commands.jobs.update(selected.id, { name: editName.trim(), cron: editCron.trim() }),
+    );
   }
-
   async function toggleVoice(): Promise<void> {
     if (!selected) return;
     const generateAudio = selected.input.generateAudio === false;
-    try {
-      await commands.jobs.update(selected.id, { input: { ...selected.input, generateAudio } });
-    } catch (error) {
-      reportError(error);
-    }
+    await updateSelected({ input: { ...selected.input, generateAudio } });
   }
-
   async function toggleEnabled(): Promise<void> {
     if (!selected) return;
-    try {
-      await commands.jobs.update(selected.id, { enabled: !selected.enabled });
-    } catch (error) {
-      reportError(error);
-    }
+    await updateSelected({ enabled: !selected.enabled });
   }
-
   async function run(): Promise<void> {
     if (!selected || running) return;
-    running = true;
-    try {
-      const result = await commands.jobs.run(selected.id);
+    const result = await runAction(
+      (value) => (running = value),
+      () => commands.jobs.run(selected.id),
+    );
+    if (result) {
       // Jump to the fresh run so its activity can be watched live.
       router.navigate(paths.workflows(result.workflow, result.runId));
-    } catch (error) {
-      reportError(error);
-    } finally {
-      running = false;
     }
   }
-
   async function remove(): Promise<void> {
     if (!selected || deleting) return;
     const target = selected;
     deleting = true;
     router.navigate(paths.jobs());
-    try {
-      await commands.jobs.remove(target.id);
-      confirmingDelete = false;
-    } catch (error) {
-      reportError(error);
-    } finally {
-      deleting = false;
-    }
+    const removed = await runAction(
+      (value) => (deleting = value),
+      () => commands.jobs.remove(target.id),
+    );
+    if (removed) confirmingDelete = false;
   }
-
   function supportingText(job: ScheduledJob): string {
     const status = job.lastStatus ? ` (${job.lastStatus})` : "";
     const mode = job.input.generateAudio === false ? "text only" : "voice + text";
@@ -246,11 +216,5 @@
 />
 
 <style>
-  .entry.disabled {
-    opacity: 0.65;
-  }
-
-  .facts {
-    margin-top: var(--space-large);
-  }
+  .facts { margin-top: var(--space-large); }
 </style>

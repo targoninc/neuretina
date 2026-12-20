@@ -1,11 +1,9 @@
 export interface OutboundTextMessage {
   kind: "text";
   text: string;
-  /** Optional pre-rendered HTML version of the text (e.g. Matrix formatted_body). */
   html?: string;
   channel?: string;
 }
-
 export interface OutboundVoiceMessage {
   kind: "voice";
   audio: Uint8Array;
@@ -15,18 +13,14 @@ export interface OutboundVoiceMessage {
   caption?: string;
   channel?: string;
 }
-
 export type OutboundMessage = OutboundTextMessage | OutboundVoiceMessage;
-
 export interface SentMessage {
   id: string;
   channel: string;
   kind: OutboundMessage["kind"];
 }
-
 export interface MessagingProvider {
   readonly name: string;
   readonly defaultChannel?: string;
   send(message: OutboundMessage): Promise<SentMessage>;
 }
-

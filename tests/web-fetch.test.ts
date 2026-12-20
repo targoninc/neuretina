@@ -1,18 +1,14 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { WebFetchTool } from "../src/agents/tools/WebFetchTool.ts";
-
 const fetchSpy = spyOn(globalThis, "fetch");
-
 afterEach(() => {
   fetchSpy.mockReset();
 });
-
 function mockFetch(
   implementation: (input: string | URL | Request, init?: RequestInit) => Promise<Response>,
 ): void {
   fetchSpy.mockImplementation(implementation as unknown as typeof fetch);
 }
-
 const PAGE = `<!doctype html>
 <html>
   <head>
@@ -29,13 +25,10 @@ const PAGE = `<!doctype html>
     </article>
   </body>
 </html>`;
-
 describe("WebFetchTool", () => {
   test("fetches a page and returns readable text plus a citable source", async () => {
     mockFetch(async () => new Response(PAGE, { headers: { "content-type": "text/html" } }));
-
     const result = await new WebFetchTool().execute({ url: "https://news.example.com/story" });
-
     expect(result.url).toBe("https://news.example.com/story");
     expect(result.title).toBe("Rust 1.90 released");
     expect(result.contentType).toBe("text/html");
@@ -52,7 +45,6 @@ describe("WebFetchTool", () => {
       },
     ]);
   });
-
   test("truncates long text", async () => {
     mockFetch(
       async () =>
@@ -60,32 +52,26 @@ describe("WebFetchTool", () => {
           headers: { "content-type": "text/html" },
         }),
     );
-
     const result = await new WebFetchTool().execute({
       url: "https://news.example.com/long",
       maxChars: 500,
     });
-
     expect(result.truncated).toBe(true);
     expect(result.text).toHaveLength(500);
   });
-
   test("rejects non-public and non-http URLs", async () => {
     const tool = new WebFetchTool();
-
     await expect(tool.execute({ url: "http://localhost/admin" })).rejects.toThrow(/private/);
     await expect(tool.execute({ url: "http://127.0.0.1/x" })).rejects.toThrow(/private/);
     await expect(tool.execute({ url: "http://192.168.1.1/x" })).rejects.toThrow(/private/);
     await expect(tool.execute({ url: "file:///etc/passwd" })).rejects.toThrow(/http/);
     await expect(tool.execute({ url: "not a url" })).rejects.toThrow(/absolute/);
   });
-
   test("rejects binary content types", async () => {
     mockFetch(
       async () =>
         new Response("pdf", { headers: { "content-type": "application/pdf" } }),
     );
-
     await expect(
       new WebFetchTool().execute({ url: "https://example.com/file.pdf" }),
     ).rejects.toThrow(/unsupported content type/);

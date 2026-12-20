@@ -13,7 +13,6 @@ import { WorkflowRunRepository } from "../src/domain/runs/WorkflowRunRepository.
 import { TopicRepository } from "../src/domain/topics/TopicRepository.ts";
 import { UserWorkflowRepository } from "../src/domain/workflows/UserWorkflowRepository.ts";
 import { testConfig } from "./support.ts";
-
 describe("kernel storage overrides", () => {
   test("runs on swapped stores without opening SQLite", async () => {
     const memory = new SqliteDatabase(":memory:");
@@ -31,16 +30,12 @@ describe("kernel storage overrides", () => {
       userWorkflows: new UserWorkflowRepository(memory),
       timelineEvents: new EventRepository(memory),
     };
-
     const kernel = await createKernel({ config: testConfig(), stores });
-
     try {
       expect(kernel.db).toBeNull();
-
       // Everything writes through the injected stores, not the defaults.
       const topic = kernel.topics.add({ name: "Rust" });
       expect(stores.topics.list().map((entry) => entry.id)).toEqual([topic.id]);
-
       const report = kernel.reports.create({
         topics: ["Rust"],
         markdown: "# Rust",
@@ -48,7 +43,6 @@ describe("kernel storage overrides", () => {
         sources: [],
       });
       expect(stores.reports.get(report.id).markdown).toBe("# Rust");
-
       expect(stores.jobs.count()).toBe(1); // the seeded default job
     } finally {
       await kernel.shutdown();

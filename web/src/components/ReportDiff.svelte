@@ -1,31 +1,24 @@
-<script lang="ts">
-  import { Icon } from "m3-svelte";
+<script lang="ts">  import { Icon } from "m3-svelte";
   import iconSplit from "@ktibow/iconset-material-symbols/view-column-2";
   import iconUnified from "@ktibow/iconset-material-symbols/view-stream";
   import type { FileDiff } from "@pierre/diffs";
-
   type DiffStyle = "split" | "unified";
-
   interface Props {
     before: string;
     after: string;
   }
-
   let { before, after }: Props = $props();
   let wrapper = $state<HTMLElement | undefined>();
   let instance = $state<FileDiff | undefined>();
   let diffStyle = $state<DiffStyle>("split");
   let appliedStyle: DiffStyle = "split";
-
   $effect(() => {
     const beforeText = before;
     const afterText = after;
     const host = wrapper;
     if (!host) return;
-
     let cancelled = false;
     let created: FileDiff | undefined;
-
     void (async () => {
       const { FileDiff: FileDiffComponent } = await import("@pierre/diffs");
       if (cancelled) return;
@@ -46,14 +39,12 @@
       });
       instance = created;
     })();
-
     return () => {
       cancelled = true;
       instance = undefined;
       created?.cleanUp();
     };
   });
-
   // Switching layouts updates the live instance (setOptions replaces options).
   $effect(() => {
     const next = diffStyle;
@@ -62,8 +53,7 @@
     appliedStyle = next;
     current.setOptions({ ...current.options, diffStyle: next });
     current.rerender();
-  });
-</script>
+  });</script>
 
 <div class="report-diff">
   <div class="diff-head">
@@ -94,21 +84,11 @@
 </div>
 
 <style>
-  .report-diff {
-    border-radius: var(--m3-shape-small);
-    overflow: hidden;
-  }
+  .report-diff { border-radius: var(--m3-shape-small); overflow: hidden; }
 
-  .diff-head {
-    display: flex;
-    justify-content: flex-end;
-    padding: var(--space-small) var(--space-small) 0;
-  }
+  .diff-head { display: flex; justify-content: flex-end; padding: var(--space-small) var(--space-small) 0; }
 
-  .view-toggle {
-    display: inline-flex;
-    gap: var(--space-small);
-  }
+  .view-toggle { display: inline-flex; gap: var(--space-small); }
 
   .view {
     display: inline-flex;
@@ -124,17 +104,9 @@
     cursor: pointer;
   }
 
-  .view:hover {
-    background-color: var(--m3c-surface-container-high);
-  }
+  .view:hover { background-color: var(--m3c-surface-container-high); }
 
-  .view.active {
-    background-color: var(--m3c-tertiary-container);
-    color: var(--m3c-on-tertiary-container);
-  }
+  .view.active { background-color: var(--m3c-tertiary-container); color: var(--m3c-on-tertiary-container); }
 
-  .diff-body {
-    max-height: 26rem;
-    overflow: auto;
-  }
+  .diff-body { max-height: 26rem; overflow: auto; }
 </style>

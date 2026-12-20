@@ -1,41 +1,25 @@
 import { onUnauthorized } from "./authGate";
-
-/** A mechanism advertised by the backend (`password` today, OIDC later). */
 export interface AuthMethodInfo {
   id: string;
   title: string;
 }
-
-/** Backend auth status (`GET /api/auth/status`). */
 export interface AuthStatusInfo {
   required: boolean;
   authenticated: boolean;
-  /** Account the current session belongs to. */
   subject?: string;
   method?: string;
   methods: AuthMethodInfo[];
 }
-
-/**
- * Site-wide authentication state. The backend owns the session cookie; this
- * only tracks whether the UI should show the login gate and where to send
- * credentials.
- */
 class AuthState {
   status = $state<AuthStatusInfo | null>(null);
   loading = $state(true);
   error = $state<string | null>(null);
-
-  /** True when the backend demands a login and no valid session exists. */
   get locked(): boolean {
     return this.status?.required === true && !this.status.authenticated;
   }
-
-  /** True when a mechanism is configured (shows the logout affordance). */
   get enabled(): boolean {
     return this.status?.required === true;
   }
-
   async load(): Promise<void> {
     this.loading = true;
     try {
@@ -49,7 +33,6 @@ class AuthState {
       this.loading = false;
     }
   }
-
   async login(method: string, password: string): Promise<boolean> {
     this.error = null;
     try {
@@ -76,7 +59,6 @@ class AuthState {
       return false;
     }
   }
-
   async logout(): Promise<void> {
     try {
       await fetch("/api/auth/logout", { method: "POST" });
@@ -85,11 +67,6 @@ class AuthState {
     }
     await this.load();
   }
-
-  /**
-   * A request hit a 401. Commands only answer 401 when the site is protected,
-   * so always fall back to the login gate — even if the status call failed.
-   */
   markLocked(): void {
     this.status = {
       required: true,
@@ -98,7 +75,5 @@ class AuthState {
     };
   }
 }
-
 export const authState = new AuthState();
-
 onUnauthorized(() => authState.markLocked());

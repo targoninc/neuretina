@@ -1,16 +1,12 @@
 import { createKernel } from "./kernel/Kernel.ts";
 import { errorMessage } from "./core/errors.ts";
-
 const kernel = await createKernel();
-
 process.on("unhandledRejection", (reason) => {
   kernel.logger.error("unhandled rejection", { error: errorMessage(reason) });
 });
-
 process.on("uncaughtException", (error) => {
   kernel.logger.error("uncaught exception", { error: errorMessage(error) });
 });
-
 let shuttingDown = false;
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.on(signal, () => {
@@ -20,7 +16,6 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
     void kernel.shutdown().then(() => process.exit(0));
   });
 }
-
   kernel.logger.info("neuretina started", {
   port: kernel.api.port,
   jobs: kernel.scheduler.registeredCount,

@@ -7,24 +7,15 @@ import type {
 } from "../../capabilities/delivery/DeliveryChannel.ts";
 import { MatrixClient, normalizeMatrixUserId } from "../messaging/MatrixClient.ts";
 import { buildVoiceContent } from "../messaging/MatrixMessagingProvider.ts";
-
 export interface MatrixChannelConfig {
   homeserverUrl?: string;
   roomId?: string;
-  /** Matrix user id (@user:server) to deliver to as a direct message. */
   dmUserId?: string;
   accessToken?: string;
   username?: string;
   password?: string;
   allowedSenders?: string[];
 }
-
-/**
- * Extracts (and type-checks) the Matrix-specific fields of a stored channel
- * config record. Returns undefined when the config holds no homeserver.
- * `allowedSenders` is accepted as a comma-separated string (the UI form) or
- * as a string array (older records).
- */
 export function matrixChannelConfig(
   config: Record<string, unknown> | undefined,
 ): MatrixChannelConfig | undefined {
@@ -35,7 +26,6 @@ export function matrixChannelConfig(
       : undefined;
   const homeserverUrl = str("homeserverUrl");
   if (!homeserverUrl) return undefined;
-
   let allowedSenders: string[] | undefined;
   if (typeof config.allowedSenders === "string") {
     allowedSenders = config.allowedSenders
@@ -47,7 +37,6 @@ export function matrixChannelConfig(
       (entry): entry is string => typeof entry === "string" && entry.trim().length > 0,
     );
   }
-
   return {
     homeserverUrl,
     roomId: str("roomId"),
@@ -58,20 +47,12 @@ export function matrixChannelConfig(
     ...(allowedSenders?.length ? { allowedSenders } : {}),
   };
 }
-
-/**
- * A per-channel Matrix sender: text as m.text (optionally formatted), voice as
- * MSC3245 audio. Delivers to a fixed room (`roomId`) or to a person
- * (`dmUserId`), in which case the bot opens or reuses the DM room on first use.
- */
 export class MatrixDeliveryChannel implements DeliveryChannelSender {
   readonly name = "matrix";
-
   private readonly client: MatrixClient;
   private readonly roomId?: string;
   private readonly dmUserId?: string;
   private resolvedRoomId?: string;
-
   constructor(config: MatrixChannelConfig) {
     this.roomId = config.roomId;
     this.dmUserId = config.dmUserId ? normalizeMatrixUserId(config.dmUserId) : undefined;
@@ -86,30 +67,18 @@ export class MatrixDeliveryChannel implements DeliveryChannelSender {
       throw new ConfigurationError("Matrix channel needs a roomId or a DM user to deliver to");
     }
   }
-
-  /** Identity + membership in the target room (same check the provider does). */
   async verify(): Promise<string> {
     const detail = await this.client.verify(await this.ensureRoom());
     return this.dmUserId ? `${detail} (DM with ${this.dmUserId})` : detail;
   }
-
   async sendText(input: DeliveryTextInput): Promise<DeliverySentMessage> {
     const roomId = await this.ensureRoom();
-    const content: Record<string, unknown> = {
-      msgtype: "m.text",
-      body: input.text,
-    };
-    if (input.html) {
-      content.format = "org.matrix.custom.html";
-      content.formatted_body = input.html;
-    }
-    const eventId = await this.client.sendMessage(roomId, "m.room.message", content);
+    const eventId = await this.client.sendText(roomId, input.text, input.html);
     return { eventId };
   }
-
   async sendVoice(input: DeliveryVoiceInput): Promise<DeliverySentMessage> {
     const roomId = await this.ensureRoom();
-    const contentUri = await this.uploadMedia(input);
+    const contentUri = await this.client.uploadMedia(input);
     const eventId = await this.client.sendMessage(
       roomId,
       "m.room.message",
@@ -126,8 +95,6 @@ export class MatrixDeliveryChannel implements DeliveryChannelSender {
     );
     return { eventId };
   }
-
-  /** Resolves the stored room id, opening the DM room on first use. */
   private async ensureRoom(): Promise<string> {
     if (this.resolvedRoomId) return this.resolvedRoomId;
     const roomId =
@@ -138,31 +105,5 @@ export class MatrixDeliveryChannel implements DeliveryChannelSender {
     }
     this.resolvedRoomId = roomId;
     return roomId;
-  }
-
-  private async uploadMedia(input: DeliveryVoiceInput): Promise<string> {
-    const filename = encodeURIComponent(input.filename);
-    const body = input.audio.slice().buffer;
-    // The v1 endpoint first; the legacy fallback lives in MatrixClient's
-    // request path only for auth retries, so mirror the provider's 404/405/400
-    // fallback here.
-    try {
-      const response = await this.client.request<{ content_uri: string }>(
-        "POST",
-        `/_matrix/client/v1/media/upload?filename=${filename}`,
-        { headers: { "Content-Type": input.mimeType }, body },
-      );
-      return response.content_uri;
-    } catch (error) {
-      const status = (error as { status?: number }).status;
-      if (![404, 405, 400].includes(status ?? 0)) throw error;
-    }
-
-    const response = await this.client.request<{ content_uri: string }>(
-      "POST",
-      `/_matrix/media/v3/upload?filename=${filename}`,
-      { headers: { "Content-Type": input.mimeType }, body },
-    );
-    return response.content_uri;
   }
 }

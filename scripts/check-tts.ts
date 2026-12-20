@@ -1,16 +1,10 @@
-/**
- * Connectivity check for the configured Qwen3-TTS server: verifies the
- * endpoint and synthesizes one short sentence. Usage: `bun run check:tts`
- */
 import { loadConfig } from "../src/config/env.ts";
 import { QwenTtsProvider } from "../src/providers/tts/QwenTtsProvider.ts";
-
 const config = loadConfig();
 if (!config.qwenTts.baseUrl) {
   console.error("QWEN_TTS_BASE_URL is not set (see .env.example)");
   process.exit(1);
 }
-
 const provider = new QwenTtsProvider({
   baseUrl: config.qwenTts.baseUrl,
   model: config.qwenTts.model,
@@ -22,7 +16,6 @@ const provider = new QwenTtsProvider({
   apiKey: config.qwenTts.apiKey,
   timeoutMs: config.qwenTts.timeoutMs,
 });
-
 try {
   const started = Date.now();
   const detail = await provider.verify();
@@ -31,7 +24,6 @@ try {
   console.error(`verify failed: ${error instanceof Error ? error.message : String(error)}`);
   process.exit(1);
 }
-
 try {
   const started = Date.now();
   const speech = await provider.synthesize({

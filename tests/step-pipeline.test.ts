@@ -12,9 +12,7 @@ import { StepPipeline, type PipelineState } from "../src/core/workflow/StepPipel
 import type { WorkflowRunContext } from "../src/core/workflow/Workflow.ts";
 import { SqliteDatabase } from "../src/infra/db/SqliteDatabase.ts";
 import { waitUntil } from "./support.ts";
-
 const log = createLogger("test", { level: "error" });
-
 function runContext(overrides: Partial<WorkflowRunContext> = {}): WorkflowRunContext {
   const db = new SqliteDatabase(":memory:");
   return {
@@ -25,11 +23,9 @@ function runContext(overrides: Partial<WorkflowRunContext> = {}): WorkflowRunCon
     ...overrides,
   };
 }
-
 function definition(steps: StepDefinition[]): WorkflowDefinition {
   return { id: "test", title: "Test", description: "", triggers: [], inputs: [], steps };
 }
-
 function step(
   id: string,
   run: (ctx: StepContext) => Promise<unknown> | unknown,
@@ -45,7 +41,6 @@ function step(
     run: run as StepDefinition["run"],
   };
 }
-
 function deferred(): { promise: Promise<void>; resolve: () => void } {
   let resolve!: () => void;
   const promise = new Promise<void>((settle) => {
@@ -53,7 +48,6 @@ function deferred(): { promise: Promise<void>; resolve: () => void } {
   });
   return { promise, resolve };
 }
-
 describe("StepPipeline", () => {
   test("steps without after stay sequential", async () => {
     const order: string[] = [];
@@ -71,16 +65,13 @@ describe("StepPipeline", () => {
         }),
       ]),
     );
-
     await pipeline.run({ inputs: {}, options: {}, context: runContext() });
     expect(order).toEqual(["a:start", "a:end", "b:start", "b:end"]);
   });
-
   test("independent steps run concurrently and dependents wait", async () => {
     const events: string[] = [];
     const gateB = deferred();
     const gateC = deferred();
-
     const pipeline = new StepPipeline(
       definition([
         step("a", async () => {
@@ -115,22 +106,18 @@ describe("StepPipeline", () => {
         ),
       ]),
     );
-
     const promise = pipeline.run({ inputs: {}, options: {}, context: runContext() });
     // b and c share the same dependency and start together.
     await waitUntil(() => events.includes("b:start") && events.includes("c:start"));
     expect(events).not.toContain("d:start");
-
     // d only waits for its own dependency: it runs while c is still gated.
     gateB.resolve();
     await waitUntil(() => events.includes("d:end"));
     expect(events).not.toContain("c:end");
-
     gateC.resolve();
     await promise;
     expect(events).toContain("c:end");
   });
-
   test("handlers only see the outputs of their dependencies", async () => {
     const seen: Array<[string, string[]]> = [];
     const pipeline = new StepPipeline(
@@ -156,13 +143,11 @@ describe("StepPipeline", () => {
         ),
       ]),
     );
-
     await pipeline.run({ inputs: {}, options: {}, context: runContext() });
     expect(seen).toContainEqual(["b", ["a"]]);
     // c does not depend on a, so it never sees its output.
     expect(seen).toContainEqual(["c", []]);
   });
-
   test("stopAfter runs the prefix and never starts later steps", async () => {
     const ran: string[] = [];
     const pipeline = new StepPipeline(
@@ -188,18 +173,15 @@ describe("StepPipeline", () => {
         ),
       ]),
     );
-
     const outcome = await pipeline.run({
       inputs: {},
       options: {},
       context: runContext(),
       stopAfter: "b",
     });
-
     expect(ran).toEqual(["a", "b"]);
     expect([...outcome.outputs.keys()]).toEqual(["a", "b"]);
   });
-
   test("an unknown stopAfter is ignored", async () => {
     const ran: string[] = [];
     const pipeline = new StepPipeline(
@@ -212,11 +194,9 @@ describe("StepPipeline", () => {
         }),
       ]),
     );
-
     await pipeline.run({ inputs: {}, options: {}, context: runContext(), stopAfter: "nope" });
     expect(ran).toEqual(["a", "b"]);
   });
-
   test("a halt stops scheduling new steps", async () => {
     const ran: string[] = [];
     const pipeline = new StepPipeline(
@@ -230,12 +210,10 @@ describe("StepPipeline", () => {
         }, ["a"]),
       ]),
     );
-
     const outcome = await pipeline.run({ inputs: {}, options: {}, context: runContext() });
     expect(outcome.halted).toEqual({ skipped: true });
     expect(ran).toEqual(["a"]);
   });
-
   test("resume restores completed steps without running them", async () => {
     const ran: string[] = [];
     let seen: unknown;
@@ -255,15 +233,12 @@ describe("StepPipeline", () => {
         ),
       ]),
     );
-
     const resume: PipelineState = { steps: { a: { text: { text: "saved" } } }, delivered: {} };
     const outcome = await pipeline.run({ inputs: {}, options: {}, context: runContext(), resume });
-
     expect(ran).toEqual(["b"]);
     expect(seen).toEqual({ text: "saved" });
     expect(outcome.outputs.get("a")?.text).toEqual({ text: "saved" });
   });
-
   test("a failing step waits for in-flight steps before rejecting", async () => {
     let finishedB = false;
     const gateB = deferred();
@@ -279,7 +254,6 @@ describe("StepPipeline", () => {
         }, []),
       ]),
     );
-
     const promise = pipeline.run({ inputs: {}, options: {}, context: runContext() });
     const settled = promise.then(
       () => "resolved",
@@ -288,7 +262,6 @@ describe("StepPipeline", () => {
     await new Promise((resolve) => setTimeout(resolve, 10));
     // b is still running, so the failure has not surfaced yet.
     expect(await Promise.race([settled, Promise.resolve("pending")])).toBe("pending");
-
     gateB.resolve();
     await expect(promise).rejects.toThrow("boom");
     expect(finishedB).toBe(true);

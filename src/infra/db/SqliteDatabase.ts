@@ -7,19 +7,15 @@ import {
   DiskArtifactFileStore,
   MemoryArtifactFileStore,
 } from "../files.ts";
-
 export class SqliteDatabase {
   readonly raw: BunDatabase;
   readonly path: string;
-  /** Binary artifact payloads for this database (`:memory:` keeps them in RAM). */
   readonly artifactFiles: ArtifactFileStore;
-
   constructor(path: string) {
     this.path = path;
     if (path !== ":memory:") {
       mkdirSync(dirname(path), { recursive: true });
     }
-
     this.raw = new BunDatabase(path, { create: true });
     this.raw.exec("PRAGMA journal_mode = WAL;");
     this.raw.exec("PRAGMA foreign_keys = ON;");
@@ -30,11 +26,9 @@ export class SqliteDatabase {
         : new DiskArtifactFileStore(join(dirname(path), "artifacts"));
     runMigrations(this.raw, this.artifactFiles);
   }
-
   transaction<T>(fn: () => T): T {
     return this.raw.transaction(fn)();
   }
-
   close(): void {
     this.raw.close();
   }

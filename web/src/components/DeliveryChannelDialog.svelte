@@ -1,22 +1,16 @@
-<script lang="ts">
-  import { Button, Dialog, Select, Switch, TextFieldOutlined } from "m3-svelte";
+<script lang="ts">  import { Button, Dialog, Select, Switch, TextFieldOutlined } from "m3-svelte";
   import type { DeliveryChannelInfo, DeliveryChannelType } from "../lib/api";
   import { commands } from "../lib/commands";
   import { DELIVERY_TYPE_LABELS, deliveryTypeOptions } from "../lib/delivery";
-  import { reportError, reportSuccess } from "../lib/feedback";
+  import { runAction } from "../lib/feedback";
   import SecretField from "./SecretField.svelte";
-
   interface Props {
     open: boolean;
-    /** Existing channel when editing; null adds a new one. */
     channel?: DeliveryChannelInfo | null;
-    /** Prefill from this channel under a "(copy)" name instead of editing. */
     duplicate?: DeliveryChannelInfo | null;
     onsaved: (channel: DeliveryChannelInfo, created: boolean) => void;
   }
-
   let { open = $bindable(), channel = null, duplicate = null, onsaved }: Props = $props();
-
   interface ChannelForm {
     name: string;
     homeserverUrl: string;
@@ -33,7 +27,6 @@
     from: string;
     to: string;
   }
-
   const emptyForm: ChannelForm = {
     name: "",
     homeserverUrl: "",
@@ -50,14 +43,11 @@
     from: "",
     to: "",
   };
-
   let type = $state<DeliveryChannelType>("matrix");
   let editingId = $state<string | null>(null);
   let form = $state<ChannelForm>({ ...emptyForm });
-  /** Snapshot of the edited channel; a save needs a change from it. */
   let baseForm = $state<ChannelForm | null>(null);
   let saving = $state(false);
-
   function formFromConfig(source: DeliveryChannelInfo): ChannelForm {
     const text = (key: string): string => {
       const value = source.config[key];
@@ -80,7 +70,6 @@
       to: text("to"),
     };
   }
-
   // Reset the form each time the dialog opens.
   $effect(() => {
     if (!open) return;
@@ -101,7 +90,6 @@
       form = { ...emptyForm };
     }
   });
-
   const unchanged = $derived(baseForm !== null && JSON.stringify(form) === JSON.stringify(baseForm));
   const canSave = $derived.by(() => {
     if (saving || unchanged || !form.name.trim()) return false;
@@ -111,7 +99,6 @@
     if (type === "discord") return form.webhookUrl.trim() !== "";
     return form.host.trim() !== "";
   });
-
   // Config values are stored as strings; the SMTP port is a number.
   function configFromForm(): Record<string, unknown> {
     if (type === "matrix") {
@@ -136,39 +123,26 @@
       to: form.to.trim(),
     };
   }
-
   async function save(): Promise<void> {
     if (!canSave) return;
-    saving = true;
-    try {
-      const config = configFromForm();
-      if (editingId) {
-        const updated = await commands.delivery.updateChannel(editingId, {
-          name: form.name.trim(),
-          config,
-        });
-        onsaved(updated, false);
-        reportSuccess(`Channel "${updated.name}" saved`);
-      } else {
-        const created = await commands.delivery.createChannel({
-          type,
-          name: form.name.trim(),
-          config,
-        });
-        onsaved(created, true);
-        reportSuccess(`Channel "${created.name}" added`);
-      }
-      open = false;
-    } catch (error) {
-      reportError(error);
-    } finally {
-      saving = false;
-    }
+    const config = configFromForm();
+    const editing = editingId;
+    const channel = await runAction(
+      (busy) => (saving = busy),
+      () =>
+        editing
+          ? commands.delivery.updateChannel(editing, { name: form.name.trim(), config })
+          : commands.delivery.createChannel({ type, name: form.name.trim(), config }),
+      (saved) => `Channel "${saved.name}" ${editing ? "saved" : "added"}`,
+    );
+    if (!channel) return;
+    onsaved(channel, !editing);
+    open = false;
   }
 </script>
 
 <Dialog headline={editingId ? "Edit channel" : "Add channel"} bind:open>
-  <div class="channel-form">
+  <div class="form-stack">
     {#if editingId}
       <div class="type-row">
         <span class="muted">Type</span>
@@ -233,7 +207,7 @@
         enter={() => void save()}
       />
       <TextFieldOutlined label="Port" type="number" bind:value={form.port} enter={() => void save()} />
-      <label class="secure-toggle">
+      <label class="inline-toggle">
         <Switch bind:checked={form.secure} />
         <span>Secure connection (TLS)</span>
       </label>
@@ -263,30 +237,4 @@
   {/snippet}
 </Dialog>
 
-<style>
-  .channel-form {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-large);
-  }
 
-  .type-row {
-    display: flex;
-    align-items: center;
-    gap: var(--space-small);
-  }
-
-  .secure-toggle {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-small);
-    color: var(--m3c-on-surface-variant);
-    font-size: var(--font-medium);
-    cursor: pointer;
-    user-select: none;
-  }
-
-  .hint {
-    margin: 0;
-  }
-</style>

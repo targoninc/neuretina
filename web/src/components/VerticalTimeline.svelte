@@ -1,5 +1,4 @@
-<script lang="ts">
-  import type { TimelineEvent } from "../lib/api";
+<script lang="ts">  import type { TimelineEvent } from "../lib/api";
   import {
     formatEventDay,
     groupTimelineDays,
@@ -7,7 +6,6 @@
     type TimelineLabelEntry,
   } from "../lib/timeline";
   import TimelineLabels from "./TimelineLabels.svelte";
-
   interface Props {
     events: TimelineEvent[];
     activeKey?: string;
@@ -15,9 +13,7 @@
     onopen: (event: MouseEvent | FocusEvent, entry: TimelineLabelEntry) => void;
     onclose: () => void;
   }
-
   let { events, activeKey, popoverId, onopen, onclose }: Props = $props();
-
   const dayGroups = $derived(groupTimelineDays(events));
 </script>
 
@@ -42,35 +38,15 @@
 </div>
 
 <style>
-  .track {
-    position: relative;
-    width: 100%;
-  }
+  .track { position: relative; width: 100%; }
 
-  .track.vertical {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-small);
-  }
+  .track.vertical { display: flex; flex-direction: column; gap: var(--space-small); }
 
-  .axis {
-    position: absolute;
-    background-color: var(--m3c-outline-variant);
-  }
+  .axis { position: absolute; background-color: var(--m3c-outline-variant); }
 
-  .track.vertical .axis {
-    left: 4.5rem;
-    top: 0;
-    bottom: 0;
-    width: 2px;
-    transform: translateX(-50%);
-  }
+  .track.vertical .axis { left: 4.5rem; top: 0; bottom: 0; width: 2px; transform: translateX(-50%); }
 
-  .day {
-    position: relative;
-    display: flex;
-    align-items: flex-start;
-  }
+  .day { position: relative; display: flex; align-items: flex-start; }
 
   .day-when {
     flex: none;
@@ -84,17 +60,7 @@
     white-space: nowrap;
   }
 
-  .day-tick {
-    position: absolute;
-    left: 4.5rem;
-    top: calc(var(--font-medium) * 0.7);
-    width: 1.25rem;
-    height: 2px;
-    transform: translate(-0.35rem, -50%);
-    background-color: var(--m3c-outline);
-  }
+  .day-tick { position: absolute; left: 4.5rem; top: calc(var(--font-medium) * 0.7); width: 1.25rem; height: 2px; transform: translate(-0.35rem, -50%); background-color: var(--m3c-outline); }
 
-  .day-tick.multi {
-    background-color: var(--m3c-primary);
-  }
+  .day-tick.multi { background-color: var(--m3c-primary); }
 </style>

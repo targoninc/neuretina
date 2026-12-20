@@ -1,24 +1,17 @@
-<script lang="ts">
-  import { Switch, TextFieldOutlined } from "m3-svelte";
+<script lang="ts">  import { Switch, TextFieldOutlined } from "m3-svelte";
   import type { DeliveryChannelInfo, WorkflowStepInfo } from "../lib/api";
-
   interface Props {
     step: WorkflowStepInfo;
     index: number;
     channels: DeliveryChannelInfo[];
-    /** Assigned channel ids keyed by "step/output". */
     assignments: Record<string, string[]>;
-    /** Channel switches are interactive only for customizable workflows. */
     editable: boolean;
-    /** This step is where the run stops (the last enabled one). */
     isStop: boolean;
     ontoggle: (step: string, output: string, channelId: string) => void;
     onstop: (stepId: string | null) => void;
   }
-
   let { step, index, channels, assignments, editable, isStop, ontoggle, onstop }: Props =
     $props();
-
   function assigned(output: string): string[] {
     return assignments[`${step.id}/${output}`] ?? [];
   }
@@ -39,7 +32,7 @@
             <div class="field type">
               <TextFieldOutlined label="Type" value={input.kind} disabled />
             </div>
-            <label class="flag" title="Required inputs must have a value for the workflow to run">
+            <label class="inline-toggle flag" title="Required inputs must have a value for the workflow to run">
               <Switch checked={input.required} disabled />
               <span>Required</span>
             </label>
@@ -65,7 +58,7 @@
       <p class="muted description">{step.description}</p>
     {/if}
     <label
-      class="flag stop"
+      class="inline-toggle flag stop"
       title={editable
         ? "Run everything up to and including this action, then stop"
         : "Only customizable workflows can stop early"}
@@ -95,7 +88,7 @@
             <div class="field type">
               <TextFieldOutlined label="Type" value={output.kind} disabled />
             </div>
-            <label class="flag" title="Guaranteed outputs always exist after the step ran">
+            <label class="inline-toggle flag" title="Guaranteed outputs always exist after the step ran">
               <Switch checked={output.guaranteed} disabled />
               <span>Guaranteed</span>
             </label>
@@ -110,7 +103,7 @@
                 <div class="channel-list">
                   {#each channels as channel (channel.id)}
                     <label
-                      class="channel"
+                      class="inline-toggle"
                       title={channel.enabled
                         ? `Send ${output.title} through “${channel.name}”`
                         : `“${channel.name}” is disabled`}
@@ -134,31 +127,11 @@
 </div>
 
 <style>
-  .cards {
-    display: flex;
-    align-items: stretch;
-  }
+  .cards { display: flex; align-items: stretch; }
 
-  .card {
-    flex: 1 1 0;
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-small);
-    padding: var(--space-medium) var(--space-medium);
-    border: 1px solid var(--m3c-outline-variant);
-    border-radius: var(--m3-shape-medium);
-  }
+  .card { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: var(--space-small); padding: var(--space-medium) var(--space-medium); border: 1px solid var(--m3c-outline-variant); border-radius: var(--m3-shape-medium); }
 
-  .card h4 {
-    display: flex;
-    align-items: center;
-    gap: var(--space-small);
-    margin: 0;
-    font-size: var(--font-medium);
-    font-weight: 500;
-    color: var(--m3c-on-surface-variant);
-  }
+  .card h4 { display: flex; align-items: center; gap: var(--space-small); margin: 0; font-size: var(--font-medium); font-weight: 500; color: var(--m3c-on-surface-variant); }
 
   .step-index {
     display: grid;
@@ -173,112 +146,34 @@
   }
 
   /* Horizontal connectors: inputs → action → outputs. */
-  .link {
-    position: relative;
-    flex: 0 0 2rem;
-  }
+  .link { position: relative; flex: 0 0 2rem; }
 
-  .link::before {
-    content: "";
-    position: absolute;
-    top: calc(50% - 1px);
-    left: 0;
-    right: 0.45rem;
-    border-top: 2px solid var(--m3c-outline);
-  }
+  .link::before { content: ""; position: absolute; top: calc(50% - 1px); left: 0; right: 0.45rem; border-top: 2px solid var(--m3c-outline); }
 
-  .link::after {
-    content: "";
-    position: absolute;
-    top: calc(50% - 5px);
-    right: 0;
-    border-top: 5px solid transparent;
-    border-bottom: 5px solid transparent;
-    border-left: 7px solid var(--m3c-outline);
-  }
+  .link::after { content: ""; position: absolute; top: calc(50% - 5px); right: 0; border-top: 5px solid transparent; border-bottom: 5px solid transparent; border-left: 7px solid var(--m3c-outline); }
 
-  .port {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-small);
-    min-width: 0;
-  }
+  .port { display: flex; flex-direction: column; gap: var(--space-small); min-width: 0; }
 
   /* The M3 text field enforces a 15rem minimum; let it shrink to its card. */
-  .field {
-    min-width: 0;
-  }
+  .field { min-width: 0; }
 
-  .field :global(.m3-container) {
-    min-width: 0;
-    width: 100%;
-  }
+  .field :global(.m3-container) { min-width: 0; width: 100%; }
 
-  .port-row {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: var(--space-small) var(--space-small);
-    min-width: 0;
-  }
+  .port-row { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-small) var(--space-small); min-width: 0; }
 
-  .port-row .field.type {
-    flex: 1 1 6rem;
-    min-width: 0;
-  }
+  .port-row .field.type { flex: 1 1 6rem; min-width: 0; }
 
-  .flag {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-small);
-    flex: none;
-    color: var(--m3c-on-surface-variant);
-    font-size: var(--font-small);
-    white-space: nowrap;
-    user-select: none;
-  }
+  .flag { flex: none; font-size: var(--font-small); white-space: nowrap; }
 
-  .description {
-    margin: 0;
-    font-size: var(--font-medium);
-    line-height: 1.4;
-  }
+  .description { margin: 0; font-size: var(--font-medium); line-height: 1.4; }
 
-  .empty {
-    margin: 0;
-    font-size: var(--font-medium);
-  }
+  .empty { margin: 0; font-size: var(--font-medium); }
 
-  .delivery {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-large);
-  }
+  .delivery { display: flex; flex-direction: column; gap: var(--space-large); }
 
-  .delivery-label {
-    color: var(--m3c-on-surface-variant);
-    font-size: var(--font-small);
-  }
+  .delivery-label { color: var(--m3c-on-surface-variant); font-size: var(--font-small); }
 
-  .channel-list {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-small) var(--space-large);
-  }
+  .channel-list { display: flex; flex-wrap: wrap; gap: var(--space-small) var(--space-large); }
 
-  .channel {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-small);
-    color: var(--m3c-on-surface-variant);
-    font-size: var(--font-medium);
-    cursor: pointer;
-    user-select: none;
-  }
-
-  .flag.stop {
-    margin-top: auto;
-    padding-top: var(--space-small);
-    cursor: pointer;
-  }
+  .flag.stop { margin-top: auto; padding-top: var(--space-small); cursor: pointer; }
 </style>

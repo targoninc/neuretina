@@ -7,15 +7,11 @@ import type { FinanceProvider } from "../../capabilities/finance/FinanceProvider
 import { PerplexityFinanceProvider } from "./PerplexityFinanceProvider.ts";
 import { YahooFinanceProvider } from "./YahooFinanceProvider.ts";
 import type { YahooOAuthClient, YahooTokens } from "./YahooOAuth.ts";
-
 export interface FinanceProviderFactoryOptions {
   yahoo?: YahooOAuthClient & {
-    /** Persists refreshed tokens on the stored connection. */
     onTokens?: (connectionId: string, tokens: YahooTokens) => void | Promise<void>;
   };
 }
-
-/** One provider per configured connection; malformed rows are skipped. */
 export function createFinanceProviders(
   connections: FinanceConnection[],
   options: FinanceProviderFactoryOptions = {},
@@ -26,7 +22,6 @@ export function createFinanceProviders(
     "provider",
   ).map((connection) => createFinanceProvider(connection, options));
 }
-
 export function createFinanceProvider(
   connection: FinanceConnection,
   options: FinanceProviderFactoryOptions = {},

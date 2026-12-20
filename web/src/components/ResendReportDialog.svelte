@@ -1,21 +1,16 @@
-<script lang="ts">
-  import { Button, Dialog, Switch } from "m3-svelte";
+<script lang="ts">  import { Button, Dialog, Switch } from "m3-svelte";
   import type { DeliveryChannelInfo, Report } from "../lib/api";
   import { commands } from "../lib/commands";
   import { reportError, reportSuccess } from "../lib/feedback";
-
   interface Props {
     report: Report | null;
     open: boolean;
   }
-
   let { report, open = $bindable() }: Props = $props();
-
   let channels = $state<DeliveryChannelInfo[]>([]);
   let selected = $state<string[]>([]);
   let loading = $state(false);
   let sending = $state(false);
-
   // Re-send targets the channels currently attached to the report's workflow;
   // this dialog picks a subset of them per send.
   $effect(() => {
@@ -48,13 +43,11 @@
       cancelled = true;
     };
   });
-
   function toggle(id: string): void {
     selected = selected.includes(id)
       ? selected.filter((entry) => entry !== id)
       : [...selected, id];
   }
-
   async function send(): Promise<void> {
     if (!report || sending || selected.length === 0) return;
     sending = true;
@@ -87,7 +80,7 @@
   {:else}
     <div class="channels">
       {#each channels as channel (channel.id)}
-        <label class="channel" title={channel.enabled ? "" : "This channel is disabled"}>
+        <label class="inline-toggle" title={channel.enabled ? "" : "This channel is disabled"}>
           <Switch checked={selected.includes(channel.id)} onchange={() => toggle(channel.id)} />
           <span>{channel.name}{channel.enabled ? "" : " (disabled)"}</span>
           <span class="provider-tag" data-provider={channel.type}>{channel.type}</span>
@@ -104,17 +97,5 @@
 </Dialog>
 
 <style>
-  .channels {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-small);
-  }
-
-  .channel {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-small);
-    cursor: pointer;
-    user-select: none;
-  }
+  .channels { display: flex; flex-direction: column; gap: var(--space-small); }
 </style>

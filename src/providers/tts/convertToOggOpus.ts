@@ -1,16 +1,9 @@
-/**
- * Converts arbitrary audio to Ogg/Opus so Matrix clients render it as a native
- * voice bubble. Uses the system ffmpeg (or `FFMPEG_PATH` when set); returns
- * undefined when ffmpeg is missing or the conversion fails, so callers can
- * fall back to the original audio instead of losing it.
- */
 export async function convertToOggOpus(
   input: Uint8Array,
   options: { timeoutMs?: number } = {},
 ): Promise<Uint8Array<ArrayBuffer> | undefined> {
   const ffmpeg = process.env.FFMPEG_PATH || Bun.which("ffmpeg");
   if (!ffmpeg) return undefined;
-
   const timeoutMs = options.timeoutMs ?? 30_000;
   let child: Bun.Subprocess<"pipe", "pipe", "pipe">;
   try {
@@ -37,12 +30,10 @@ export async function convertToOggOpus(
   } catch {
     return undefined;
   }
-
   const timer = setTimeout(() => child.kill(), timeoutMs);
   try {
     child.stdin.write(input);
     await child.stdin.end();
-
     const [output, code] = await Promise.all([
       new Response(child.stdout).arrayBuffer(),
       child.exited,

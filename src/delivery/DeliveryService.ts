@@ -15,114 +15,68 @@ import type {
   DeliveryStore,
   DeliveryTarget,
 } from "../domain/delivery/DeliveryRepository.ts";
-
-/**
- * A rendered step output, ready to be sent through delivery channels. The
- * renderer decides which passes the output uses (a report is text, an audio
- * artifact is voice, …).
- */
 export interface DeliveryMessage {
-  /** Id of the content being delivered (report id for now). */
   reference?: string;
-  /** Passes to run; defaults to text, plus voice when audio is present. */
   kinds?: DeliveryKind[];
-  /** Human label for the voice message's filename and caption. */
   title?: string;
-  /** Plain-text summary (the compiled report with source links). */
   summary: string;
-  /** Pre-rendered HTML for channels that support it (Matrix, email). */
   html?: string;
-  /** Spoken version; used as the voice message's text body. */
   narration?: string;
   audio?: Uint8Array;
   audioMime?: string;
 }
-
 export interface DeliverInput {
-  /** Id of the content being delivered (report id for now). */
   reportId: string;
   runId?: string;
-  /**
-   * Step output whose assigned channels receive the message. Explicit
-   * `channels` win over it; without either, every channel assigned to
-   * `workflow` receives the message.
-   */
   target?: DeliveryTarget;
-  /** Workflow fallback for callers that have no step target (re-sends). */
   workflow?: string;
-  /** Explicit channel ids; overrides target/workflow resolution. */
   channels?: string[];
-  /** Human label for the voice message's filename and caption. */
   title?: string;
-  /** Which passes to run; defaults to text + voice. */
   kinds?: DeliveryKind[];
-  /** Plain-text summary (the compiled report with source links). */
   summary: string;
-  /** Pre-rendered HTML for channels that support it (Matrix, email). */
   html?: string;
-  /** Spoken version of the report; used as the voice message's text body. */
   narration?: string;
   audio?: Uint8Array;
   audioMime?: string;
 }
-
-/** Aggregate per-channel outcome: sent when every executed pass succeeded. */
 export interface DeliveryAttempt {
   channelId: string;
   status: "sent" | "failed";
   eventId?: string;
   error?: string;
 }
-
 export interface DeliveryServiceDeps {
   store: DeliveryStore;
   bus: EventBus;
   logger: Logger;
-  /** Sender factory; injectable for tests. */
   createSender?: (channel: DeliveryChannel) => DeliveryChannelSender;
 }
-
-/** What consumers need from delivery: route outputs through channels. */
 export interface DeliveryRouter {
   deliver(input: DeliverInput): Promise<DeliveryAttempt[]>;
-  /** Enabled channel ids assigned to a step output, in stable order. */
   channelsFor(target: DeliveryTarget): string[];
-  /** Enabled channel ids assigned anywhere in a workflow. */
   workflowChannels(workflow: string): string[];
 }
-
 interface PassResult {
   status: "sent" | "failed";
   eventId?: string;
   error?: string;
 }
-
-/**
- * Routes a report through the delivery channels attached to it: records one
- * delivery row per channel and pass (text/voice), publishes `delivery.status`
- * per attempt and never lets one failing channel abort the others.
- */
 export class DeliveryService implements DeliveryRouter {
   private readonly buildSender: (channel: DeliveryChannel) => DeliveryChannelSender;
-
   constructor(private readonly deps: DeliveryServiceDeps) {
     this.buildSender =
       deps.createSender ?? ((channel) => createDeliverySender(channel.type, channel.config));
   }
-
   async deliver(input: DeliverInput): Promise<DeliveryAttempt[]> {
     const channels = this.resolveChannels(input);
     const kinds = input.kinds ?? (["text", "voice"] as DeliveryKind[]);
     const audio = input.audio && input.audio.byteLength > 0 ? input.audio : undefined;
-
     const results: DeliveryAttempt[] = [];
     for (const channel of channels) {
       results.push(await this.deliverTo(channel, input, kinds, Boolean(audio)));
     }
     return results;
   }
-
-  /** Enabled channel ids assigned to a step output. */
   channelsFor(target: DeliveryTarget): string[] {
     return this.assignedChannels(
       (attachment) =>
@@ -131,12 +85,9 @@ export class DeliveryService implements DeliveryRouter {
         attachment.output === target.output,
     );
   }
-
-  /** Enabled channel ids assigned anywhere in a workflow. */
   workflowChannels(workflow: string): string[] {
     return this.assignedChannels((attachment) => attachment.workflow === workflow);
   }
-
   private assignedChannels(match: (attachment: DeliveryAttachment) => boolean): string[] {
     const ids = this.deps.store
       .attachments()
@@ -150,8 +101,6 @@ export class DeliveryService implements DeliveryRouter {
     );
     return [...new Set(ids)].filter((id) => enabled.has(id));
   }
-
-  /** Resolves the target channels or throws when an explicit id is unusable. */
   private resolveChannels(input: DeliverInput): DeliveryChannel[] {
     if (input.channels) {
       const ids = [...new Set(input.channels)];
@@ -165,7 +114,6 @@ export class DeliveryService implements DeliveryRouter {
         return channel;
       });
     }
-
     const ids = input.target
       ? this.channelsFor(input.target)
       : input.workflow
@@ -176,8 +124,6 @@ export class DeliveryService implements DeliveryRouter {
       .map((id) => byId.get(id))
       .filter((channel): channel is DeliveryChannel => channel !== undefined);
   }
-
-  /** Text first, then voice; one channel's failure never stops the others. */
   private async deliverTo(
     channel: DeliveryChannel,
     input: DeliverInput,
@@ -219,7 +165,6 @@ export class DeliveryService implements DeliveryRouter {
         passes.push(await this.failPass(channel, input, kind, message));
       }
     }
-
     const failed = passes.find((pass) => pass.status === "failed");
     const lastSent = [...passes].reverse().find((pass) => pass.status === "sent");
     return {
@@ -229,7 +174,6 @@ export class DeliveryService implements DeliveryRouter {
       ...(failed?.error ? { error: failed.error } : {}),
     };
   }
-
   private async pass(
     channel: DeliveryChannel,
     input: DeliverInput,
@@ -261,8 +205,6 @@ export class DeliveryService implements DeliveryRouter {
       return this.completeFailed(row, input, errorMessage(error));
     }
   }
-
-  /** A pre-send failure (e.g. unusable channel config): record and report it. */
   private async failPass(
     channel: DeliveryChannel,
     input: DeliverInput,
@@ -278,7 +220,6 @@ export class DeliveryService implements DeliveryRouter {
     this.publish(row, input);
     return this.completeFailed(row, input, message);
   }
-
   private async completeFailed(
     row: DeliveryRecord,
     input: DeliverInput,
@@ -293,7 +234,6 @@ export class DeliveryService implements DeliveryRouter {
     });
     return { status: "failed", error: message };
   }
-
   private publish(record: DeliveryRecord, input: DeliverInput): void {
     const payload: {
       reportId: string;
@@ -312,12 +252,9 @@ export class DeliveryService implements DeliveryRouter {
     if (record.runId) payload.runId = record.runId;
     if (record.eventId) payload.eventId = record.eventId;
     if (record.error) payload.error = record.error;
-
     this.deps.bus.publish("delivery.status", payload, {
       source: "delivery",
       correlationId: input.runId,
     });
   }
 }
-
-
